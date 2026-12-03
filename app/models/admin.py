@@ -9,7 +9,7 @@ class SSHKeyCreate(BaseModel):
     passphrase: str | None = None
 
 
-class SSHKeyResponse(BaseModel):
+class SSHKeyItem(BaseModel):
     id: int
     name: str
     created_at: datetime
@@ -23,7 +23,7 @@ class RepositoryCreate(BaseModel):
     local_path: str | None = None
 
 
-class RepositoryResponse(RepositoryCreate):
+class RepositoryItem(RepositoryCreate):
     id: int
     created_at: datetime
     updated_at: datetime
@@ -36,7 +36,7 @@ class ModelConfigUpdate(BaseModel):
     model_name: str = "gpt-4o-mini"
 
 
-class ModelConfigResponse(BaseModel):
+class ModelConfigItem(BaseModel):
     id: int
     name: str
     base_url: str
@@ -58,7 +58,7 @@ class LogSourceCreate(BaseModel):
     tenant_key: str | None = None
 
 
-class LogSourceResponse(BaseModel):
+class LogSourceItem(BaseModel):
     id: int
     name: str
     endpoint: str

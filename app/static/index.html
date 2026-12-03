@@ -338,9 +338,9 @@
         body: payload === undefined ? undefined : JSON.stringify(payload),
       });
       if (response.status === 204) return;
-      const data = await response.json();
-      if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `请求失败（${response.status}）`);
-      return data;
+      const envelope = await response.json();
+      if (!response.ok) throw new Error(typeof envelope.message === 'string' ? envelope.message : `请求失败（${response.status}）`);
+      return envelope.data;
     }
 
     function showPage(settings) {

@@ -16,6 +16,7 @@ from app.db.dao.analysis_conversations import (
     list_conversations,
     set_conversation_title,
 )
+from app.models.response import BaseRespModel
 from app.models.schemas import AnalyzeRequest
 
 router = APIRouter(prefix="/analysis", tags=["analysis"])
@@ -28,45 +29,46 @@ async def run_analysis(request: AnalyzeRequest):
     return await agent.analyze(request)
 
 
-@router.post("")
+@router.post("", response_model=BaseRespModel)
 async def analyze(request: AnalyzeRequest):
     try:
-        return await run_analysis(request)
+        return BaseRespModel(data=await run_analysis(request))
     except (RuntimeError, ValueError, OSError) as exc:
         raise HTTPException(status_code=502, detail=f"Agent analysis failed: {exc}") from exc
 
 
-@router.post("/manual")
+@router.post("/manual", response_model=BaseRespModel)
 async def analyze_manual(request: AnalyzeRequest):
     try:
-        return await run_analysis(request)
+        return BaseRespModel(data=await run_analysis(request))
     except (RuntimeError, ValueError, OSError) as exc:
         raise HTTPException(status_code=502, detail=f"Agent analysis failed: {exc}") from exc
 
 
-@router.post("/conversations", status_code=201)
+@router.post("/conversations", response_model=BaseRespModel[dict[str, UUID]], status_code=201)
 async def new_conversation(request: AnalyzeRequest):
-    return {"id": await create_conversation(request)}
+    return BaseRespModel(data={"id": await create_conversation(request)})
 
 
-@router.get("/conversations")
+@router.get("/conversations", response_model=BaseRespModel)
 async def conversations():
-    return await list_conversations()
+    return BaseRespModel(data=await list_conversations())
 
 
-@router.get("/conversations/{conversation_id}")
+@router.get("/conversations/{conversation_id}", response_model=BaseRespModel)
 async def conversation_history(conversation_id: UUID, response: Response):
     conversation = await get_conversation(conversation_id)
     if conversation is None:
         raise HTTPException(status_code=404, detail="对话不存在")
     response.headers["Cache-Control"] = "no-store"
-    return {"request": conversation["request"], "events": conversation["events"]}
+    return BaseRespModel(data={"request": conversation["request"], "events": conversation["events"]})
 
 
-@router.delete("/conversations/{conversation_id}", status_code=204)
+@router.delete("/conversations/{conversation_id}")
 async def remove_conversation(conversation_id: UUID):
     if not await delete_conversation(conversation_id):
         raise HTTPException(status_code=404, detail="对话不存在")
+    return BaseRespModel(data={"deleted": True})
 
 
 @router.websocket("/ws")
