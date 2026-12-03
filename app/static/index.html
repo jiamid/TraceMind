@@ -129,7 +129,12 @@
     dialog { width: min(520px, calc(100% - 30px)); max-height: calc(100dvh - 30px); padding: 21px; color: var(--text); border: 1px solid var(--line); border-radius: 17px; background: var(--surface); box-shadow: 0 16px 70px #16271d2a; }
     dialog::backdrop { background: #1d2b2370; }
     .dialog-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
-    .dialog-actions { display: flex; justify-content: flex-end; margin-top: 15px; }
+    .dialog-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 15px; }
+    .dialog-status { min-width: 0; margin-right: auto; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    .dialog-status.error { color: var(--danger); }
+    .button.is-loading { display: inline-flex; align-items: center; gap: 8px; }
+    .button.is-loading::before { content: ''; width: 13px; height: 13px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: button-spin .7s linear infinite; }
+    @keyframes button-spin { to { transform: rotate(360deg); } }
     .field { display: grid; gap: 5px; margin-block: 11px; color: var(--muted); font-size: 13px; }
     .field input, .field select, .field textarea { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px 9px; color: var(--text); background: var(--background); }
     .field textarea { min-height: 88px; resize: vertical; }
@@ -275,7 +280,7 @@
   </dialog>
   <dialog id="repo-dialog" aria-labelledby="repo-dialog-title">
     <div class="dialog-heading"><h2 id="repo-dialog-title">添加仓库</h2><form method="dialog"><button class="button quiet" aria-label="关闭">×</button></form></div>
-    <form id="repo-form"><label class="field">名称<input id="repo-name" required /></label><label class="field">Git 地址<input id="repo-url" placeholder="git@github.com:org/service.git" required /></label><div class="columns"><label class="field">分支<input id="repo-branch" value="main" required /></label><label class="field">SSH Key<div class="field-picker"><select id="repo-key" hidden aria-hidden="true"><option value="">不使用</option></select><button id="repo-key-picker-button" class="field-picker-button" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="repo-key-picker-menu"><span id="repo-key-picker-label" class="field-picker-label">不使用</span><span class="field-picker-chevron" aria-hidden="true">⌃</span></button><div id="repo-key-picker-menu" class="field-picker-menu" role="listbox" aria-label="选择 SSH Key" hidden></div></div></label></div><div class="dialog-actions"><button class="button primary">添加仓库</button></div></form>
+    <form id="repo-form"><label class="field">名称<input id="repo-name" required /></label><label class="field">Git 地址<input id="repo-url" placeholder="git@github.com:org/service.git" required /></label><div class="columns"><label class="field">分支<input id="repo-branch" value="main" required /></label><label class="field">SSH Key<div class="field-picker"><select id="repo-key" hidden aria-hidden="true"><option value="">不使用</option></select><button id="repo-key-picker-button" class="field-picker-button" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="repo-key-picker-menu"><span id="repo-key-picker-label" class="field-picker-label">不使用</span><span class="field-picker-chevron" aria-hidden="true">⌃</span></button><div id="repo-key-picker-menu" class="field-picker-menu" role="listbox" aria-label="选择 SSH Key" hidden></div></div></label></div><div class="dialog-actions"><span id="repo-status" class="dialog-status" role="status"></span><button class="button primary" type="submit">添加仓库</button></div></form>
   </dialog>
 
   <dialog id="loki-dialog" aria-labelledby="loki-title">
@@ -1042,24 +1047,46 @@
       method = 'POST',
       savingMessage = '正在保存…',
       successMessage = '已保存。',
+      statusId = null,
     ) {
       const form = $(id);
-      const button = form.querySelector('button');
+      const button = form.querySelector('button[type="submit"]') || form.querySelector('.dialog-actions button');
+      const status = statusId ? $(statusId) : null;
       form.addEventListener('submit', async event => {
         event.preventDefault();
         button.disabled = true;
-        settingsStatus(savingMessage);
+        button.classList.add('is-loading');
+        button.setAttribute('aria-busy', 'true');
+        if (status) {
+          status.textContent = savingMessage;
+          status.classList.remove('error');
+        } else {
+          settingsStatus(savingMessage);
+        }
         try {
           await api(`/admin/${path}`, method, payload());
           for (const input of form.querySelectorAll('input[type="password"], textarea')) input.value = '';
           const loaded = await loadSettings();
           form.closest('dialog')?.close();
           form.reset();
-          settingsStatus(loaded ? successMessage : `${successMessage} 部分设置暂时无法重新加载。`, !loaded);
+          const message = loaded ? successMessage : `${successMessage} 部分设置暂时无法重新加载。`;
+          if (status) {
+            status.textContent = message;
+            status.classList.toggle('error', !loaded);
+          } else {
+            settingsStatus(message, !loaded);
+          }
         } catch (error) {
-          settingsStatus(error.message, true);
+          if (status) {
+            status.textContent = error.message;
+            status.classList.add('error');
+          } else {
+            settingsStatus(error.message, true);
+          }
         } finally {
           button.disabled = false;
+          button.classList.remove('is-loading');
+          button.removeAttribute('aria-busy');
         }
       });
     }
@@ -1074,9 +1101,17 @@
       'POST',
       '正在验证 Git 地址并克隆仓库，请稍候…',
       '仓库已验证、克隆并添加。',
+      'repo-status',
     );
     for (const button of document.querySelectorAll('[data-open-dialog]')) {
-      button.addEventListener('click', () => $(button.dataset.openDialog).showModal());
+      button.addEventListener('click', () => {
+        const dialog = $(button.dataset.openDialog);
+        if (dialog.id === 'repo-dialog') {
+          $('repo-status').textContent = '';
+          $('repo-status').classList.remove('error');
+        }
+        dialog.showModal();
+      });
     }
     $('model-picker-button').onclick = () => {
       const menu = $('model-picker-menu');
