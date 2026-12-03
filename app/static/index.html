@@ -1,0 +1,1166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="/static/assets/tracemind-mark.svg" />
+  <title>TraceMind · 异常分析</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --background: #fcfcfa;
+      --sidebar: #f2f3ee;
+      --surface: #fff;
+      --text: #202822;
+      --muted: #59645e;
+      --line: #dde3dc;
+      --soft: #edf2ed;
+      --accent: #245741;
+      --accent-hover: #193f2e;
+      --danger: #a12d35;
+      font: 15px/1.6 Inter, system-ui, sans-serif;
+      color: var(--text);
+      background: var(--background);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    [hidden] { display: none !important; }
+    button, input, textarea, select { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { opacity: .48; cursor: default; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: clamp(26px, 5vw, 40px); font-weight: 650; letter-spacing: -.035em; }
+    h2 { font-size: 20px; }
+    h3 { font-size: 15px; }
+    .muted { color: var(--muted); }
+    .error { color: var(--danger); overflow-wrap: anywhere; white-space: pre-wrap; }
+    .button { min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 7px 13px; background: var(--surface); color: var(--text); font-weight: 550; }
+    .button:not(:disabled):hover { background: var(--soft); }
+    .primary { border-color: var(--accent); background: var(--accent); color: #fff; }
+    .primary:not(:disabled):hover { background: var(--accent-hover); }
+    .quiet { border-color: transparent; background: transparent; }
+    .layout { display: grid; grid-template-columns: 234px minmax(0, 1fr); height: 100dvh; }
+    .sidebar { display: flex; flex-direction: column; gap: 10px; padding: 19px 15px; background: var(--sidebar); border-right: 1px solid var(--line); }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 3px 7px 17px; font-size: 19px; font-weight: 730; letter-spacing: -.035em; }
+    .mark { display: block; flex: none; width: 33px; height: 33px; border-radius: 10px; }
+    .sidebar .button { text-align: left; }
+    .sidebar .button[aria-current="page"] { color: var(--accent); background: var(--soft); }
+    .nav-icon { display: inline-block; width: 22px; }
+    .project-list { display: grid; gap: 3px; }
+    .project-row { display: flex; align-items: center; width: 100%; }
+    .project-row .project-label { flex: 1; text-align: left; }
+    .project-chevron { color: var(--muted); font-size: 13px; transform: rotate(180deg); transition: transform .15s ease; }
+    #show-chat[aria-expanded="true"] .project-chevron { transform: none; }
+    .project-conversations { display: grid; gap: 2px; margin-left: 22px; padding-left: 9px; border-left: 1px solid var(--line); }
+    .conversation-item { min-width: 0; padding: 7px 9px; border: 0; border-radius: 7px; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); background: transparent; font-size: 13px; }
+    .conversation-item:hover, .conversation-item[aria-current="page"] { color: var(--accent); background: var(--soft); }
+    .conversation-more { padding: 6px 9px; border: 0; text-align: left; color: var(--muted); background: transparent; font-size: 12px; }
+    .conversation-more:hover { color: var(--accent); }
+    .conversation-context-menu { position: fixed; z-index: 20; min-width: 128px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 12px 35px #16271d20; }
+    .conversation-context-menu button { width: 100%; padding: 7px 10px; border: 0; border-radius: 7px; text-align: left; color: var(--text); background: transparent; font-size: 13px; }
+    .conversation-context-menu button:last-child { color: var(--danger); }
+    .conversation-context-menu button:hover { background: #fbecee; }
+    .sidebar #show-settings { margin-top: auto; }
+    .main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+    .topbar { min-height: 63px; flex: none; padding: 10px 27px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); }
+    .topbar strong { font-size: 16px; }
+    .health { color: var(--muted); font-size: 13px; white-space: nowrap; }
+    .health::before { content: ''; width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 7px; background: #8c9690; vertical-align: 1px; }
+    .health[data-state="online"]::before { background: #358560; }
+    .health[data-state="offline"]::before { background: var(--danger); }
+    .chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+    .scroller { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
+    .thread { width: min(100%, 820px); margin: auto; padding: 34px 24px 26px; }
+    .welcome { margin: auto auto 19px; padding: 24px 18px 0; text-align: center; }
+    .welcome .mark { width: 50px; height: 50px; margin: 0 auto 13px; border-radius: 15px; }
+    .welcome p { margin-top: 6px; }
+    .chat:has(.welcome:not([hidden])) .scroller { display: none; }
+    .chat:has(.welcome:not([hidden])) .composer-wrap { margin-bottom: auto; }
+    .message { margin-bottom: 26px; min-width: 0; overflow-wrap: anywhere; }
+    .message:last-child { margin-bottom: 0; }
+    .message.user { width: fit-content; max-width: min(88%, 640px); margin-left: auto; background: var(--soft); padding: 11px 16px; border-radius: 17px 17px 5px 17px; }
+    .message h2 { display: flex; align-items: center; gap: 9px; margin-bottom: 9px; font-size: 14px; font-weight: 700; }
+    .message.user h2 { margin-bottom: 3px; color: var(--accent); font-size: 12px; }
+    .message .mark { width: 25px; height: 25px; border-radius: 7px; }
+    .message p, .message li { white-space: pre-wrap; }
+    .message details { color: var(--muted); }
+    summary { cursor: pointer; }
+    .log-text { margin: 8px 0 0; padding: 9px 11px; max-height: 205px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; font: 12px/1.5 "IBM Plex Mono", ui-monospace, monospace; color: var(--text); }
+    .progress { margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 9px; background: #f5f7f4; font-size: 13px; }
+    .progress ul { margin: 6px 0 0; padding-left: 19px; }
+    .answer { display: grid; gap: 13px; }
+    .answer h3 { margin-bottom: 3px; }
+    .answer ul { margin: 0; padding-left: 20px; }
+    .references { display: grid; gap: 7px; }
+    .reference { padding: 8px 11px; border-radius: 8px; background: var(--soft); }
+    .reference code { color: var(--accent); }
+    .notice { margin-bottom: 15px; font-size: 13px; color: var(--muted); }
+    .notice.error { color: var(--danger); }
+    .composer-wrap { width: min(100%, 820px); margin: 0 auto; padding: 0 24px 17px; }
+    .composer { position: relative; display: grid; gap: 8px; padding: 11px; border: 1px solid #cfd8d0; border-radius: 19px; background: var(--surface); box-shadow: 0 7px 28px #142c1710; }
+    .composer:focus-within { border-color: #87a592; }
+    #prompt { width: 100%; min-height: 62px; max-height: 192px; padding: 7px 8px; border: 0; outline: 0; background: transparent; resize: none; }
+    .composer-actions, .tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+    .composer-actions { justify-content: space-between; }
+    .composer-submit-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+    .tools .button { min-height: 35px; padding: 4px 8px; font-size: 13px; }
+    .model-picker { position: relative; display: inline-flex; }
+    .model-picker-button { display: inline-flex; align-items: center; gap: 7px; min-height: 35px; max-width: 210px; padding: 4px 9px 4px 11px; border: 1px solid transparent; border-radius: 9px; color: var(--text); background: transparent; font-size: 13px; font-weight: 550; }
+    .model-picker-button:hover, .model-picker-button[aria-expanded="true"] { border-color: var(--line); background: var(--soft); }
+    .model-picker-button strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .model-picker-chevron { color: var(--muted); font-size: 12px; transform: rotate(180deg); transition: transform .15s ease; }
+    .model-picker-button[aria-expanded="true"] .model-picker-chevron { transform: none; }
+    .model-picker-menu { position: absolute; z-index: 5; right: 0; bottom: calc(100% + 7px); width: min(280px, calc(100vw - 30px)); padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 12px 35px #16271d20; }
+    .model-picker-option { display: grid; gap: 1px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; text-align: left; color: var(--text); background: transparent; font-size: 13px; }
+    .model-picker-option:hover, .model-picker-option[aria-selected="true"] { background: var(--soft); }
+    .model-picker-option small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+    .field-picker { position: relative; }
+    .field-picker-button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 39px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 8px; text-align: left; color: var(--text); background: var(--background); }
+    .field-picker-button:hover, .field-picker-button[aria-expanded="true"] { border-color: #87a592; }
+    .field-picker-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .field-picker-chevron { color: var(--muted); font-size: 12px; transform: rotate(180deg); transition: transform .15s ease; }
+    .field-picker-button[aria-expanded="true"] .field-picker-chevron { transform: none; }
+    .field-picker-menu { position: absolute; z-index: 6; right: 0; bottom: calc(100% + 6px); width: 100%; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 12px 35px #16271d20; }
+    .attachment { width: fit-content; max-width: 100%; display: flex; align-items: center; gap: 6px; padding: 3px 7px 3px 10px; border-radius: 10px; background: var(--soft); font-size: 13px; }
+    #attachment-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #remove-attachment { min-height: 30px; padding: 0 8px; }
+    .composer-hint { min-height: 20px; margin-top: 8px; text-align: center; font-size: 12px; }
+    dialog { width: min(520px, calc(100% - 30px)); max-height: calc(100dvh - 30px); padding: 21px; color: var(--text); border: 1px solid var(--line); border-radius: 17px; background: var(--surface); box-shadow: 0 16px 70px #16271d2a; }
+    dialog::backdrop { background: #1d2b2370; }
+    .dialog-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .dialog-actions { display: flex; justify-content: flex-end; margin-top: 15px; }
+    .field { display: grid; gap: 5px; margin-block: 11px; color: var(--muted); font-size: 13px; }
+    .field input, .field select, .field textarea { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px 9px; color: var(--text); background: var(--background); }
+    .field textarea { min-height: 88px; resize: vertical; }
+    .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+    .settings { flex: 1; overflow: auto; }
+    .settings-content { max-width: 860px; margin: auto; padding: 24px; }
+    .settings-tabs { display: flex; gap: 4px; margin-top: 16px; border-bottom: 1px solid var(--line); }
+    .settings-tab { flex: 0 1 132px; min-width: 0; padding: 9px 6px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-size: 14px; }
+    .settings-tab:hover { background: var(--soft); }
+    .settings-tab[aria-selected="true"] { border-color: var(--accent); color: var(--accent); font-weight: 650; }
+    #settings-status:not(:empty) { margin-top: 12px; }
+    .settings-panel { padding: 20px 0; }
+    .settings-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .settings-heading .button { min-height: 34px; padding: 5px 10px; }
+    .admin-list, .model-details { margin: 9px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+    .admin-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 0; }
+    .admin-item + .admin-item { border-top: 1px solid var(--line); }
+    .admin-item strong { color: var(--text); }
+    .admin-item .item-meta { color: var(--muted); }
+    .admin-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+    .model-details > div { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 10px; padding: 5px 0; }
+    .model-details dd { margin: 0; }
+    .delete-button { flex: none; min-height: 34px; padding: 4px 8px; color: var(--danger); }
+    @media (max-width: 720px) {
+      .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+      .sidebar { flex-direction: row; align-items: center; gap: 5px; padding: 7px 10px; border-right: 0; border-bottom: 1px solid var(--line); }
+      .brand { margin-right: auto; padding: 0; font-size: 16px; gap: 6px; }
+      .brand .mark { width: 26px; height: 26px; }
+      .sidebar .button { min-height: 34px; padding: 4px 7px; font-size: 13px; }
+      .nav-icon { display: none; }
+      .project-conversations { display: none !important; }
+      .topbar { min-height: 44px; padding: 5px 13px; }
+      .thread { padding: 20px 13px; }
+      .composer-wrap { padding: 0 10px 6px; }
+      .settings-content { padding: 15px; }
+      .settings-tab { flex: 1 1 0; }
+    }
+    @media (max-height: 560px) {
+      .welcome { padding-top: 1px; margin-bottom: 8px; }
+      .welcome .mark, .welcome p { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar" aria-label="主导航">
+      <div class="brand"><img class="mark" src="/static/assets/tracemind-mark.svg" alt="" aria-hidden="true" /> TraceMind</div>
+      <button id="new-chat" class="button" type="button"><span class="nav-icon" aria-hidden="true">＋</span>新对话</button>
+      <div class="project-list">
+        <button id="show-chat" class="button quiet project-row" type="button" aria-expanded="true">
+          <span class="nav-icon" aria-hidden="true">▤</span><span class="project-label">异常分析</span><span id="chat-history-toggle" class="project-chevron" aria-hidden="true">⌃</span>
+        </button>
+        <div id="chat-history" class="project-conversations" aria-label="异常分析会话"></div>
+      </div>
+      <button id="show-settings" class="button quiet" type="button"><span class="nav-icon" aria-hidden="true">⚙</span>基础设置</button>
+    </aside>
+    <div class="main">
+      <header class="topbar"><strong id="page-title">异常分析</strong><span id="health" class="health">检查服务中</span></header>
+      <main id="analysis-page" class="chat">
+        <div id="welcome" class="welcome">
+          <img class="mark" src="/static/assets/tracemind-mark.svg" alt="" aria-hidden="true" />
+          <h1>今天要排查什么异常？</h1>
+          <p class="muted">粘贴错误日志或从 Loki 导入，TraceMind 会定位相关代码并分析原因。</p>
+        </div>
+        <div id="scroller" class="scroller"><section id="thread" class="thread" role="log" aria-label="分析对话"></section></div>
+        <div class="composer-wrap">
+          <form id="composer" class="composer">
+            <div id="attachment" class="attachment" hidden>
+              <span id="attachment-label"></span>
+              <button id="preview-attachment" class="button quiet" type="button">预览</button>
+              <button id="remove-attachment" class="button quiet" type="button" aria-label="移除日志">×</button>
+            </div>
+            <textarea id="prompt" rows="2" aria-label="对话输入" placeholder="粘贴错误日志或堆栈…"></textarea>
+            <div class="composer-actions">
+              <div class="tools">
+                <button id="open-loki" class="button quiet" type="button">＋ 导入 Loki 日志</button>
+                <button id="stop-chat" class="button quiet" type="button" hidden>结束会话</button>
+              </div>
+              <div class="composer-submit-actions">
+                <div class="model-picker">
+                  <select id="model-select" hidden aria-hidden="true"><option value="">默认模型</option></select>
+                  <button id="model-picker-button" class="model-picker-button" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-picker-menu">
+                    <strong id="model-picker-label">默认模型</strong><span class="model-picker-chevron" aria-hidden="true">⌃</span>
+                  </button>
+                  <div id="model-picker-menu" class="model-picker-menu" role="listbox" aria-label="选择分析模型" hidden></div>
+                </div>
+                <button id="send" class="button primary" type="submit" disabled>发送 <span aria-hidden="true">↑</span></button>
+              </div>
+            </div>
+          </form>
+          <p id="composer-hint" class="composer-hint muted" role="status">Enter 发送 · Shift + Enter 换行</p>
+        </div>
+      </main>
+      <main id="settings-page" class="settings" hidden>
+        <div class="settings-content">
+          <h1>基础设置</h1>
+          <div class="settings-tabs" role="tablist" aria-label="基础设置分类">
+            <button id="model-tab" class="settings-tab" type="button" role="tab" aria-selected="true" aria-controls="model-panel">模型配置</button>
+            <button id="ssh-tab" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="ssh-panel" tabindex="-1">SSH Key</button>
+            <button id="source-tab" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="source-panel" tabindex="-1">日志来源</button>
+            <button id="repo-tab" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="repo-panel" tabindex="-1">仓库</button>
+          </div>
+          <p id="settings-status" role="status"></p>
+          <section id="model-panel" class="settings-panel" role="tabpanel" aria-labelledby="model-tab" tabindex="0">
+            <div class="settings-heading"><h2>模型列表</h2><button class="button primary" type="button" data-open-dialog="model-dialog">＋ 添加模型</button></div>
+            <div id="model-list" class="admin-list muted"></div>
+          </section>
+          <section id="ssh-panel" class="settings-panel" role="tabpanel" aria-labelledby="ssh-tab" tabindex="0" hidden>
+            <div class="settings-heading"><h2>已添加的 SSH Key</h2><button class="button primary" type="button" data-open-dialog="ssh-dialog">＋ 添加</button></div>
+            <div id="ssh-list" class="admin-list muted"></div>
+          </section>
+          <section id="source-panel" class="settings-panel" role="tabpanel" aria-labelledby="source-tab" tabindex="0" hidden>
+            <div class="settings-heading"><h2>已添加的日志来源</h2><button class="button primary" type="button" data-open-dialog="source-dialog">＋ 添加</button></div>
+            <div id="source-list" class="admin-list muted"></div>
+          </section>
+          <section id="repo-panel" class="settings-panel" role="tabpanel" aria-labelledby="repo-tab" tabindex="0" hidden>
+            <div class="settings-heading"><h2>已添加的仓库</h2><button class="button primary" type="button" data-open-dialog="repo-dialog">＋ 添加</button></div>
+            <div id="repo-list" class="admin-list muted"></div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="model-dialog" aria-labelledby="model-dialog-title">
+    <div class="dialog-heading"><h2 id="model-dialog-title">添加模型</h2><form method="dialog"><button class="button quiet" aria-label="关闭">×</button></form></div>
+    <form id="model-form">
+      <label class="field">名称<input id="model-name" required /></label>
+      <label class="field">Base URL<input id="model-base" type="url" required /></label>
+      <label class="field">API Key<input id="model-key" type="password" required /></label>
+      <label class="field">Model Name<input id="model-id-name" required /></label>
+      <label class="field"><span>设为默认模型</span><input id="model-default" type="checkbox" /></label>
+      <div class="dialog-actions"><button class="button primary">添加模型</button></div>
+    </form>
+  </dialog>
+  <dialog id="ssh-dialog" aria-labelledby="ssh-dialog-title">
+    <div class="dialog-heading"><h2 id="ssh-dialog-title">添加 SSH Key</h2><form method="dialog"><button class="button quiet" aria-label="关闭">×</button></form></div>
+    <form id="ssh-form"><label class="field">名称<input id="ssh-name" required /></label><label class="field">私钥<textarea id="ssh-private" required></textarea></label><label class="field">私钥密码<input id="ssh-pass" type="password" /></label><div class="dialog-actions"><button class="button primary">添加 SSH Key</button></div></form>
+  </dialog>
+  <dialog id="source-dialog" aria-labelledby="source-dialog-title">
+    <div class="dialog-heading"><h2 id="source-dialog-title">添加日志来源</h2><form method="dialog"><button class="button quiet" aria-label="关闭">×</button></form></div>
+    <form id="source-form"><label class="field">名称<input id="source-name" required /></label><label class="field">Grafana / Loki 查询地址<input id="source-endpoint" type="url" required /></label><label class="field">Datasource UID<input id="source-uid" required /></label><label class="field">API Key<input id="source-key" type="password" /></label><div class="dialog-actions"><button class="button primary">添加日志来源</button></div></form>
+  </dialog>
+  <dialog id="repo-dialog" aria-labelledby="repo-dialog-title">
+    <div class="dialog-heading"><h2 id="repo-dialog-title">添加仓库</h2><form method="dialog"><button class="button quiet" aria-label="关闭">×</button></form></div>
+    <form id="repo-form"><label class="field">名称<input id="repo-name" required /></label><label class="field">Git 地址<input id="repo-url" placeholder="git@github.com:org/service.git" required /></label><div class="columns"><label class="field">分支<input id="repo-branch" value="main" required /></label><label class="field">SSH Key<div class="field-picker"><select id="repo-key" hidden aria-hidden="true"><option value="">不使用</option></select><button id="repo-key-picker-button" class="field-picker-button" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="repo-key-picker-menu"><span id="repo-key-picker-label" class="field-picker-label">不使用</span><span class="field-picker-chevron" aria-hidden="true">⌃</span></button><div id="repo-key-picker-menu" class="field-picker-menu" role="listbox" aria-label="选择 SSH Key" hidden></div></div></label></div><div class="dialog-actions"><button class="button primary">添加仓库</button></div></form>
+  </dialog>
+
+  <dialog id="loki-dialog" aria-labelledby="loki-title">
+    <div class="dialog-heading"><h2 id="loki-title">导入 Loki 日志</h2><form method="dialog"><button class="button quiet" aria-label="关闭">×</button></form></div>
+    <form id="loki-form">
+      <label class="field">日志来源<select id="source"><option value="">默认日志来源</option></select></label>
+      <label class="field">LogQL 查询<input id="query" value='{level="error"}' required /></label>
+      <div class="columns">
+        <label class="field">最近分钟<input id="minutes" type="number" value="60" min="1" max="10080" required /></label>
+        <label class="field">最多条数<input id="limit" type="number" value="100" min="1" max="500" required /></label>
+      </div>
+      <p id="loki-status" role="status"></p>
+      <div class="dialog-actions"><button id="fetch-logs" class="button primary">拉取并附加</button></div>
+    </form>
+  </dialog>
+  <dialog id="preview-dialog" aria-labelledby="preview-title">
+    <div class="dialog-heading"><h2 id="preview-title">待发送日志</h2><form method="dialog"><button class="button quiet" aria-label="关闭">×</button></form></div>
+    <pre id="preview" class="log-text"></pre>
+    <div class="dialog-actions"><button id="edit-attachment" class="button" type="button">作为文本编辑</button></div>
+  </dialog>
+  <dialog id="sync-dialog" aria-labelledby="sync-title">
+    <div class="dialog-heading"><h2 id="sync-title">测试仓库同步</h2><form method="dialog"><button class="button quiet" aria-label="关闭">×</button></form></div>
+    <p id="sync-repository" class="muted"></p>
+    <p id="sync-status" role="status">准备同步…</p>
+    <div class="dialog-actions"><form method="dialog"><button class="button">关闭</button></form></div>
+  </dialog>
+  <div id="conversation-context-menu" class="conversation-context-menu" role="menu" hidden>
+    <button id="export-conversation" type="button" role="menuitem">导出 Markdown</button>
+    <button id="delete-conversation" type="button" role="menuitem">删除会话</button>
+  </div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const prompt = $('prompt');
+    const keyboardHint = 'Enter 发送 · Shift + Enter 换行';
+    const currentChatKey = 'tracemind-current-conversation';
+    let session = null;
+    let attachment = null;
+    let logRequest = null;
+    let contextConversation = null;
+    let chatHistory = [];
+    let visibleHistoryCount = 10;
+
+    function element(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    async function api(path, method = 'GET', payload, signal) {
+      const response = await fetch(`/api/v1${path}`, {
+        method, signal,
+        headers: payload === undefined ? undefined : {'Content-Type': 'application/json'},
+        body: payload === undefined ? undefined : JSON.stringify(payload),
+      });
+      if (response.status === 204) return;
+      const data = await response.json();
+      if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `请求失败（${response.status}）`);
+      return data;
+    }
+
+    function showPage(settings) {
+      $('analysis-page').hidden = settings;
+      $('settings-page').hidden = !settings;
+      $('page-title').textContent = settings ? '基础设置' : '异常分析';
+      $('show-chat').setAttribute('aria-current', settings ? 'false' : 'page');
+      $('show-settings').setAttribute('aria-current', settings ? 'page' : 'false');
+      if (!settings) scrollThread();
+    }
+
+    function scrollThread(update = () => {}, force = false) {
+      const scroller = $('scroller');
+      const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 85;
+      update();
+      if (atBottom || force) scroller.scrollTop = scroller.scrollHeight;
+    }
+
+    function hint(message = keyboardHint, error = false) {
+      $('composer-hint').textContent = message;
+      $('composer-hint').classList.toggle('error', error);
+    }
+
+    function updateComposer() {
+      const state = session?.state;
+      const followUp = Boolean(session?.id);
+      const locked = ['loading', 'connecting', 'closing', 'load-failed'].includes(state);
+      prompt.disabled = locked;
+      prompt.placeholder = followUp ? '补充上下文或继续追问…' : attachment ? '附带一个问题（可选）…' : '粘贴错误日志或堆栈…';
+      prompt.style.height = 'auto';
+      prompt.style.height = `${Math.min(prompt.scrollHeight, 192)}px`;
+      $('send').disabled = locked || (!prompt.value.trim() && !attachment);
+      $('open-loki').disabled = session !== null;
+      $('stop-chat').hidden = state !== 'open';
+      $('attachment').hidden = !attachment;
+      $('attachment-label').textContent = attachment ? `${attachment.name} · ${attachment.logs.length} 条日志` : '';
+    }
+
+    function message(role, label) {
+      const article = element('article', `message ${role}`);
+      const heading = element('h2');
+      if (role === 'assistant') {
+        const mark = element('img', 'mark');
+        mark.src = '/static/assets/tracemind-mark.svg';
+        mark.alt = '';
+        mark.setAttribute('aria-hidden', 'true');
+        heading.append(mark);
+      }
+      heading.append(label);
+      article.append(heading);
+      return article;
+    }
+
+    function addUserMessage(text, logs) {
+      const article = message('user', '你');
+      if (text) article.append(element('p', null, text));
+      if (logs) {
+        const details = element('details');
+        details.append(element('summary', null, `${logs.length} 条日志`), element('pre', 'log-text', logs.map(log => log.line).join('\n')));
+        article.append(details);
+      }
+      scrollThread(() => $('thread').append(article), true);
+    }
+
+    function notice(text, error = false) {
+      const line = element('p', error ? 'notice error' : 'notice', text);
+      scrollThread(() => $('thread').append(line));
+    }
+
+    function startRound(activeSession, text) {
+      const article = message('assistant', 'TraceMind');
+      const progress = element('details', 'progress');
+      const summary = element('summary', null, text);
+      const steps = element('ul');
+      progress.append(summary, steps);
+      article.append(progress);
+      activeSession.round = {article, progress, summary, steps};
+      scrollThread(() => $('thread').append(article));
+    }
+
+    function finishRound(activeSession, text, answer) {
+      const round = activeSession.round;
+      if (!round) return;
+      scrollThread(() => {
+        round.summary.textContent = text;
+        round.progress.open = false;
+        if (answer) round.article.append(answer);
+      });
+      activeSession.round = null;
+    }
+
+    function renderAnswer(data) {
+      const answer = element('div', 'answer');
+      if (data.summary) answer.append(element('p', null, data.summary));
+
+      function section(title, content) {
+        const block = element('section');
+        block.append(element('h3', null, title), content);
+        answer.append(block);
+      }
+
+      function list(title, items) {
+        if (!items?.length) return;
+        const listElement = element('ul');
+        listElement.append(...items.map(item => element('li', null, item)));
+        section(title, listElement);
+      }
+
+      if (data.root_cause) section('根因', element('p', null, data.root_cause));
+      list('证据', data.evidence);
+      if (data.code_references?.length) {
+        const references = element('div', 'references');
+        for (const reference of data.code_references) {
+          const row = element('div', 'reference');
+          const location = reference.line == null ? reference.path : `${reference.path}:${reference.line}`;
+          row.append(element('code', null, location), element('p', null, reference.reason));
+          references.append(row);
+        }
+        section('代码位置', references);
+      }
+      if (data.suggested_fix) section('建议修复', element('p', null, data.suggested_fix));
+      list('下一步', data.next_steps);
+      return answer;
+    }
+
+    function renderAnswerMarkdown(data) {
+      const lines = [];
+      if (data.summary) lines.push(data.summary);
+      if (data.root_cause) lines.push('', '### 根因', '', data.root_cause);
+      if (data.evidence?.length) lines.push('', '### 证据', '', ...data.evidence.map(item => `- ${item}`));
+      if (data.code_references?.length) {
+        lines.push('', '### 代码位置', '');
+        for (const reference of data.code_references) {
+          const location = reference.line == null ? reference.path : `${reference.path}:${reference.line}`;
+          lines.push(`- \`${location}\`：${reference.reason}`);
+        }
+      }
+      if (data.suggested_fix) lines.push('', '### 建议修复', '', data.suggested_fix);
+      if (data.next_steps?.length) lines.push('', '### 下一步', '', ...data.next_steps.map(item => `- ${item}`));
+      return lines.join('\n');
+    }
+
+    function renderUsage(usage) {
+      if (!usage) return null;
+      const total = usage.total_tokens == null ? '—' : usage.total_tokens;
+      const input = usage.input_tokens == null ? '—' : usage.input_tokens;
+      const output = usage.output_tokens == null ? '—' : usage.output_tokens;
+      return element('p', 'usage muted', `Token 消耗：${total}（输入 ${input} · 输出 ${output}）`);
+    }
+
+    function handleEvent(activeSession, event) {
+      const {type, status, message: text, data} = event;
+      if (type === 'status' && (status === 'started' || status === 'idle') && activeSession.state === 'connecting') {
+        activeSession.state = 'open';
+        updateComposer();
+        if (activeSession.queuedText) {
+          activeSession.socket.send(JSON.stringify({type: 'chat', message: activeSession.queuedText}));
+          activeSession.queuedText = '';
+          prompt.value = '';
+          updateComposer();
+        }
+      }
+      if (type === 'status' && status === 'started') {
+        if (activeSession.round) finishRound(activeSession, activeSession.round.error ? '本轮分析失败' : '查看本轮分析过程');
+        startRound(activeSession, text);
+        hint('可以继续补充信息，本轮结束后会处理。');
+      } else if (type === 'user') {
+        addUserMessage(text);
+      } else if (type === 'progress' && activeSession.round) {
+        const {summary, steps} = activeSession.round;
+        scrollThread(() => {
+          summary.textContent = text;
+          steps.append(element('li', null, text));
+        });
+      } else if (type === 'result') {
+        if (activeSession.id && data?.title) {
+          const chat = chatHistory.find(item => item.id === activeSession.id);
+          if (chat) {
+            chat.title = data.title;
+            renderHistory();
+          }
+        }
+        const answer = renderAnswer(data);
+        const usage = renderUsage(event.usage);
+        if (usage) answer.append(usage);
+        finishRound(activeSession, '查看本轮分析过程', answer);
+      } else if (type === 'status' && status === 'queued') {
+        notice(text);
+      } else if (type === 'status' && status === 'idle') {
+        if (activeSession.round && activeSession.round.error) {
+          finishRound(activeSession, '本轮分析失败');
+        }
+        hint('可以继续追问 · Shift + Enter 换行');
+      } else if (type === 'error') {
+        if (activeSession.round) activeSession.round.error = text;
+        notice(text, true);
+      } else if (type === 'status' && status === 'cancelled') {
+        finishRound(activeSession, '分析已结束');
+        notice(text);
+      }
+    }
+
+    function renderHistory() {
+      const history = $('chat-history');
+      const rows = chatHistory.slice(0, visibleHistoryCount).map(chat => {
+        const button = element('button', 'conversation-item', chat.title);
+        button.type = 'button';
+        button.dataset.conversationId = chat.id;
+        button.title = chat.title;
+        button.setAttribute('aria-current', String(chat.id === session?.id));
+        button.onclick = () => restoreConversation(chat);
+        button.oncontextmenu = event => {
+          event.preventDefault();
+          openConversationContextMenu(chat, event.clientX, event.clientY);
+        };
+        return button;
+      });
+      if (chatHistory.length > visibleHistoryCount) {
+        const more = element('button', 'conversation-more', '展开更多');
+        more.type = 'button';
+        more.onclick = () => {
+          visibleHistoryCount += 10;
+          renderHistory();
+        };
+        rows.push(more);
+      }
+      history.replaceChildren(...rows);
+      const expanded = $('show-chat').getAttribute('aria-expanded') === 'true';
+      history.hidden = !expanded;
+      $('chat-history-toggle').textContent = '⌃';
+    }
+
+    function closeConversationContextMenu() {
+      contextConversation = null;
+      $('conversation-context-menu').hidden = true;
+    }
+
+    function openConversationContextMenu(chat, x, y) {
+      const menu = $('conversation-context-menu');
+      contextConversation = chat;
+      menu.hidden = false;
+      const left = Math.min(x, window.innerWidth - menu.offsetWidth - 8);
+      const top = Math.min(y, window.innerHeight - menu.offsetHeight - 8);
+      menu.style.left = `${Math.max(8, left)}px`;
+      menu.style.top = `${Math.max(8, top)}px`;
+    }
+
+    async function deleteConversation() {
+      const chat = contextConversation;
+      closeConversationContextMenu();
+      if (!chat || !window.confirm(`确定删除“${chat.title}”吗？删除后无法恢复。`)) return;
+      try {
+        if (session?.id === chat.id) resetConversation();
+        await api(`/analysis/conversations/${chat.id}`, 'DELETE');
+        await loadConversationHistory();
+        renderHistory();
+      } catch (error) {
+        notice(`删除会话失败。${error.message}`, true);
+      }
+    }
+
+    async function exportConversation() {
+      const chat = contextConversation;
+      closeConversationContextMenu();
+      if (!chat) return;
+      try {
+        const {request, events} = await api(`/analysis/conversations/${chat.id}`);
+        const lines = [`# ${chat.title}`, '', `会话 ID：${chat.id}`, ''];
+        lines.push('## 初始请求', '', request.question || '');
+        if (request.logs?.length) {
+          lines.push('', '### 日志', '', '```text', request.logs.map(log => log.line).join('\n'), '```');
+        }
+        for (const event of events) {
+          if (event.type === 'user') {
+            lines.push('', '## 用户补充', '', event.message || '');
+          } else if (event.type === 'result') {
+            lines.push('', '## 分析结果', '', renderAnswerMarkdown(event.data));
+            const usage = renderUsageMarkdown(event.usage);
+            if (usage) lines.push('', usage);
+          } else if (event.type === 'error') {
+            lines.push('', '## 错误', '', event.message || '');
+          }
+        }
+        const blob = new Blob([lines.join('\n') + '\n'], {type: 'text/markdown;charset=utf-8'});
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${(chat.title || '会话').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80)}.md`;
+        link.click();
+        URL.revokeObjectURL(url);
+      } catch (error) {
+        notice(`导出会话失败。${error.message}`, true);
+      }
+    }
+
+    function renderUsageMarkdown(usage) {
+      if (!usage) return '';
+      const total = usage.total_tokens == null ? '—' : usage.total_tokens;
+      const input = usage.input_tokens == null ? '—' : usage.input_tokens;
+      const output = usage.output_tokens == null ? '—' : usage.output_tokens;
+      return `Token 消耗：${total}（输入 ${input} · 输出 ${output}）`;
+    }
+
+    async function loadConversationHistory() {
+      chatHistory = await api('/analysis/conversations');
+      renderHistory();
+    }
+
+    function showConversation(title) {
+      $('welcome').hidden = true;
+      try { sessionStorage.setItem(currentChatKey, session.id); } catch {}
+      renderHistory();
+    }
+
+    function resetConversation() {
+      const previous = session;
+      session = null;
+      previous?.socket?.close();
+      logRequest?.abort();
+      attachment = null;
+      prompt.value = '';
+      $('thread').replaceChildren();
+      $('welcome').hidden = false;
+      try { sessionStorage.removeItem(currentChatKey); } catch {}
+      showPage(false);
+      renderHistory();
+      updateComposer();
+      hint();
+    }
+
+    async function restoreConversation(chat) {
+      resetConversation();
+      const activeSession = {id: chat.id, state: 'loading', round: null};
+      session = activeSession;
+      showConversation(chat.title);
+      hint('正在加载历史对话…');
+      updateComposer();
+      try {
+        const {request, events} = await api(`/analysis/conversations/${chat.id}`);
+        if (session !== activeSession) return;
+        if (request.model_id != null) {
+          $('model-select').value = request.model_id;
+          syncModelPicker();
+        }
+        addUserMessage(request.question, request.logs);
+        let supplementCount = 0;
+        let processedCount = -1;
+        for (const event of events) {
+          if (event.type === 'user') {
+            addUserMessage(event.message);
+            supplementCount++;
+          } else if (event.type === 'result') {
+            const article = message('assistant', 'TraceMind');
+            const answer = renderAnswer(event.data);
+            const usage = renderUsage(event.usage);
+            if (usage) answer.append(usage);
+            article.append(answer);
+            scrollThread(() => $('thread').append(article), true);
+            processedCount = event.processed_count;
+          } else if (event.type === 'error') {
+            notice(event.message, true);
+          }
+        }
+        activeSession.state = 'closed';
+        hint(supplementCount > processedCount ? '上次分析未完成，发送消息可继续。' : '可以继续追问 · Shift + Enter 换行');
+      } catch (error) {
+        if (session !== activeSession) return;
+        activeSession.state = 'load-failed';
+        hint(`无法加载历史对话。${error.message}`, true);
+      }
+      updateComposer();
+    }
+
+    function openSession(activeSession, type, queuedText = '') {
+      const address = new URL('/api/v1/analysis/ws', location.href);
+      address.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const socket = new WebSocket(address);
+      Object.assign(activeSession, {socket, state: 'connecting', queuedText});
+      socket.addEventListener('open', () => {
+        if (session === activeSession) socket.send(JSON.stringify({type, conversation_id: activeSession.id}));
+      });
+      socket.addEventListener('message', event => {
+        if (session === activeSession) handleEvent(activeSession, JSON.parse(event.data));
+      });
+      socket.addEventListener('close', event => {
+        if (session !== activeSession) return;
+        const ending = activeSession.state === 'closing';
+        const connecting = activeSession.state === 'connecting';
+        activeSession.state = 'closed';
+        finishRound(activeSession, '本轮分析已中断');
+        if (!ending && event.code !== 1008) notice(connecting ? '无法连接分析服务。' : '分析连接已断开。', true);
+        hint('发送消息可重新连接并继续对话。');
+        updateComposer();
+      });
+    }
+
+    $('composer').addEventListener('submit', async event => {
+      event.preventDefault();
+      const text = prompt.value.trim();
+      if (session) {
+        if (!text) return;
+        if ([...text].length > 4000) return hint('补充信息最多 4000 字。', true);
+        if (session.state === 'closed') {
+          openSession(session, 'resume', text);
+          hint('正在恢复对话连接…');
+          updateComposer();
+          return;
+        }
+        if (session.state !== 'open' || session.socket.readyState !== WebSocket.OPEN) return;
+        session.socket.send(JSON.stringify({type: 'chat', message: text}));
+      } else {
+        const logs = attachment?.logs ?? prompt.value.split(/\r?\n/).filter(line => line.trim()).map(line => ({line}));
+        if (!logs.length) return;
+        if (logs.length > 500) return hint('每次最多分析 500 条日志。', true);
+        const question = attachment ? text || null : null;
+        const title = (question || attachment?.name || logs[0].line.trim()).slice(0, 100);
+        const activeSession = {state: 'connecting', round: null};
+        session = activeSession;
+        hint('正在保存新对话…');
+        updateComposer();
+        try {
+          const {id} = await api('/analysis/conversations', 'POST', {
+            logs, question, repository_ids: [], source_id: attachment?.sourceId ?? null,
+            model_id: Number($('model-select').value) || null,
+          });
+          await loadConversationHistory();
+          if (session !== activeSession) return;
+          activeSession.id = id;
+        } catch (error) {
+          if (session !== activeSession) return;
+          session = null;
+          hint(`无法保存新对话。${error.message}`, true);
+          updateComposer();
+          return;
+        }
+        showConversation(title);
+        addUserMessage(question, logs);
+        openSession(activeSession, 'start');
+        hint('正在连接分析服务…');
+        attachment = null;
+      }
+      prompt.value = '';
+      updateComposer();
+      if (!prompt.disabled) prompt.focus();
+    });
+
+    prompt.addEventListener('input', updateComposer);
+    prompt.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      if (!$('send').disabled) $('composer').requestSubmit();
+    });
+    $('stop-chat').onclick = () => {
+      if (session?.socket.readyState !== WebSocket.OPEN) return;
+      session.state = 'closing';
+      session.socket.send(JSON.stringify({type: 'cancel'}));
+      updateComposer();
+    };
+    $('new-chat').onclick = () => {
+      resetConversation();
+      prompt.focus();
+    };
+    $('open-loki').onclick = () => $('loki-dialog').showModal();
+    $('preview-attachment').onclick = () => {
+      $('preview').textContent = attachment.logs.map(log => log.line).join('\n');
+      $('preview-dialog').showModal();
+    };
+    $('edit-attachment').onclick = () => {
+      prompt.value = attachment.logs.map(log => log.line).join('\n');
+      attachment = null;
+      $('preview-dialog').close();
+      updateComposer();
+      hint('已转为可编辑文本，发送时按手动日志处理。');
+      prompt.focus();
+    };
+    $('remove-attachment').onclick = () => {
+      attachment = null;
+      updateComposer();
+      prompt.focus();
+    };
+    $('loki-dialog').addEventListener('close', () => logRequest?.abort());
+    $('loki-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      const request = new AbortController();
+      logRequest?.abort();
+      logRequest = request;
+      const source = $('source');
+      const sourceId = Number(source.value) || null;
+      const name = source.selectedOptions[0].textContent;
+      $('loki-status').textContent = '正在拉取日志…';
+      $('fetch-logs').disabled = true;
+      try {
+        const {logs} = await api('/logs/query', 'POST', {
+          source_id: sourceId, query: $('query').value,
+          since_minutes: Number($('minutes').value), limit: Number($('limit').value),
+        }, request.signal);
+        if (request.signal.aborted || !$('loki-dialog').open || session) return;
+        if (!logs.length) {
+          $('loki-status').textContent = '这次查询没有返回日志，可调整查询条件后重试。';
+          return;
+        }
+        attachment = {logs, sourceId, name};
+        $('loki-status').textContent = '';
+        $('loki-dialog').close();
+        updateComposer();
+        hint('日志已附加，可以添加问题后发送。');
+        prompt.focus();
+      } catch (error) {
+        if (!request.signal.aborted) $('loki-status').textContent = error.message;
+      } finally {
+        if (logRequest === request) {
+          logRequest = null;
+          $('fetch-logs').disabled = false;
+        }
+      }
+    });
+
+    function optionList(select, emptyLabel, items) {
+      const previous = select.value;
+      select.replaceChildren(new Option(emptyLabel, ''), ...items.map(item => new Option(item.name, item.id)));
+      if ([...select.options].some(option => option.value === previous)) select.value = previous;
+    }
+
+    function syncModelPicker() {
+      const select = $('model-select');
+      const option = select.options[select.selectedIndex];
+      $('model-picker-label').textContent = option?.dataset.modelName || option?.textContent || '默认模型';
+      for (const item of $('model-picker-menu').querySelectorAll('[role="option"]')) {
+        item.setAttribute('aria-selected', String(item.dataset.value === select.value));
+      }
+    }
+
+    function renderModelPicker(models) {
+      const select = $('model-select');
+      const previous = select.value;
+      select.replaceChildren(new Option('默认模型', ''));
+      for (const model of models) {
+        const option = new Option(model.name, model.id);
+        option.dataset.modelName = model.model_name;
+        select.add(option);
+      }
+      const defaultModel = models.find(model => model.is_default);
+      const validPrevious = models.some(model => String(model.id) === previous);
+      select.value = validPrevious ? previous : String(defaultModel?.id || '');
+      const menu = $('model-picker-menu');
+      const options = models.map(model => {
+        const button = element('button', 'model-picker-option');
+        button.type = 'button';
+        button.role = 'option';
+        button.dataset.value = model.id;
+        button.append(element('span', null, model.model_name), element('small', null, `${model.name}${model.is_default ? ' · 默认' : ''}`));
+        button.onclick = () => {
+          select.value = String(model.id);
+          syncModelPicker();
+          menu.hidden = true;
+          $('model-picker-button').setAttribute('aria-expanded', 'false');
+        };
+        return button;
+      });
+      menu.replaceChildren(...options);
+      syncModelPicker();
+    }
+
+    function syncKeyPicker() {
+      const select = $('repo-key');
+      const option = select.options[select.selectedIndex];
+      $('repo-key-picker-label').textContent = option?.textContent || '不使用';
+      for (const item of $('repo-key-picker-menu').querySelectorAll('[role="option"]')) {
+        item.setAttribute('aria-selected', String(item.dataset.value === select.value));
+      }
+    }
+
+    function renderKeyPicker(keys) {
+      const select = $('repo-key');
+      const previous = select.value;
+      select.replaceChildren(new Option('不使用', ''));
+      for (const key of keys) select.add(new Option(key.name, key.id));
+      select.value = keys.some(key => String(key.id) === previous) ? previous : '';
+      const menu = $('repo-key-picker-menu');
+      const options = [{id: '', name: '不使用'}, ...keys].map(key => {
+        const button = element('button', 'model-picker-option', key.name);
+        button.type = 'button';
+        button.role = 'option';
+        button.dataset.value = key.id;
+        button.onclick = () => {
+          select.value = String(key.id);
+          syncKeyPicker();
+          menu.hidden = true;
+          $('repo-key-picker-button').setAttribute('aria-expanded', 'false');
+        };
+        return button;
+      });
+      menu.replaceChildren(...options);
+      syncKeyPicker();
+    }
+
+    function renderAdminList(id, path, items, label, fallback, consequence = '') {
+      const rows = items.map(item => {
+        const row = element('div', 'admin-item');
+        const actions = element('span', 'admin-actions');
+        if (path === 'repositories') {
+          const testButton = element('button', 'button quiet', '测试同步');
+          testButton.type = 'button';
+          testButton.onclick = async () => {
+            testButton.disabled = true;
+            $('sync-repository').textContent = `仓库：${item.name}`;
+            $('sync-status').textContent = '正在执行 Git fetch、checkout 和 pull，请稍候…';
+            $('sync-status').classList.remove('error');
+            $('sync-dialog').showModal();
+            try {
+              const result = await api(`/admin/repositories/${item.id}/test`, 'POST');
+              $('sync-status').textContent = `${result.message}：${result.path}`;
+            } catch (error) {
+              $('sync-status').textContent = error.message;
+              $('sync-status').classList.add('error');
+            } finally {
+              testButton.disabled = false;
+            }
+          };
+          actions.append(testButton);
+        }
+        if (path === 'models' && !item.is_default) {
+          const defaultButton = element('button', 'button quiet', '设为默认');
+          defaultButton.type = 'button';
+          defaultButton.onclick = async () => {
+            defaultButton.disabled = true;
+            settingsStatus('正在设置默认模型…');
+            try {
+              await api(`/admin/models/${item.id}/default`, 'POST');
+              await loadSettings();
+              settingsStatus('默认模型已更新。');
+            } catch (error) {
+              settingsStatus(error.message, true);
+            } finally {
+              defaultButton.disabled = false;
+            }
+          };
+          actions.append(defaultButton);
+        }
+        const button = element('button', 'button quiet delete-button', '删除');
+        button.type = 'button';
+        button.setAttribute('aria-label', `删除 ${item.name}`);
+        button.onclick = async () => {
+          if (!window.confirm(`确定删除「${item.name}」？${consequence}`)) return;
+          button.disabled = true;
+          settingsStatus('正在删除…');
+          try {
+            await api(`/admin/${path}/${item.id}`, 'DELETE');
+            row.remove();
+            const loaded = await loadSettings();
+            settingsStatus(loaded ? '已删除。' : '已删除，部分设置暂时无法重新加载。', !loaded);
+          } catch (error) {
+            settingsStatus(error.message, true);
+          } finally {
+            button.disabled = false;
+          }
+        };
+        actions.append(button);
+        row.append(element('span', null, label(item)), actions);
+        return row;
+      });
+      $(id).replaceChildren(...(rows.length ? rows : [element('div', null, fallback)]));
+    }
+
+    async function loadSettings() {
+      const requests = await Promise.allSettled([
+        api('/admin/ssh-keys'), api('/admin/repositories'), api('/admin/log-sources'), api('/admin/models'),
+      ]);
+      const [keys, repositories, sources, models] = requests.map(result => result.value);
+      if (keys) {
+        renderKeyPicker(keys);
+        renderAdminList('ssh-list', 'ssh-keys', keys, key => key.name, '暂无 SSH Key', '使用此密钥的仓库将解除绑定。');
+      }
+      if (repositories) {
+        const label = repository => `${repository.name} · ${repository.branch} · ${repository.git_url}`;
+        renderAdminList('repo-list', 'repositories', repositories, label, '暂无仓库');
+      }
+      if (sources) {
+        optionList($('source'), '默认日志来源', sources);
+        if (attachment?.sourceId != null && !sources.some(source => source.id === attachment.sourceId)) {
+          attachment.sourceId = null;
+        }
+        const label = source => `${source.name} · ${source.endpoint}`;
+        renderAdminList('source-list', 'log-sources', sources, label, '暂无日志来源');
+      }
+      if (models) {
+        renderModelPicker(models);
+        const label = model => `${model.name} · ${model.model_name} · ${model.base_url}${model.is_default ? ' · 默认' : ''}`;
+        renderAdminList('model-list', 'models', models, label, '暂无模型');
+      }
+      updateComposer();
+      return requests.every(result => result.status === 'fulfilled');
+    }
+
+    function settingsStatus(text, error = false) {
+      $('settings-status').textContent = text;
+      $('settings-status').classList.toggle('error', error);
+    }
+
+    function configureForm(
+      id,
+      path,
+      payload,
+      method = 'POST',
+      savingMessage = '正在保存…',
+      successMessage = '已保存。',
+    ) {
+      const form = $(id);
+      const button = form.querySelector('button');
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        button.disabled = true;
+        settingsStatus(savingMessage);
+        try {
+          await api(`/admin/${path}`, method, payload());
+          for (const input of form.querySelectorAll('input[type="password"], textarea')) input.value = '';
+          const loaded = await loadSettings();
+          form.closest('dialog')?.close();
+          form.reset();
+          settingsStatus(loaded ? successMessage : `${successMessage} 部分设置暂时无法重新加载。`, !loaded);
+        } catch (error) {
+          settingsStatus(error.message, true);
+        } finally {
+          button.disabled = false;
+        }
+      });
+    }
+
+    configureForm('model-form', 'models', () => ({name: $('model-name').value, base_url: $('model-base').value, api_key: $('model-key').value, model_name: $('model-id-name').value, is_default: $('model-default').checked}), 'POST', '正在添加模型…', '模型已添加。');
+    configureForm('ssh-form', 'ssh-keys', () => ({name: $('ssh-name').value, private_key: $('ssh-private').value, passphrase: $('ssh-pass').value || null}));
+    configureForm('source-form', 'log-sources', () => ({name: $('source-name').value, endpoint: $('source-endpoint').value, datasource_uid: $('source-uid').value, api_key: $('source-key').value || null}));
+    configureForm(
+      'repo-form',
+      'repositories',
+      () => ({name: $('repo-name').value, git_url: $('repo-url').value, branch: $('repo-branch').value, key_id: Number($('repo-key').value) || null}),
+      'POST',
+      '正在验证 Git 地址并克隆仓库，请稍候…',
+      '仓库已验证、克隆并添加。',
+    );
+    for (const button of document.querySelectorAll('[data-open-dialog]')) {
+      button.addEventListener('click', () => $(button.dataset.openDialog).showModal());
+    }
+    $('model-picker-button').onclick = () => {
+      const menu = $('model-picker-menu');
+      menu.hidden = !menu.hidden;
+      $('model-picker-button').setAttribute('aria-expanded', String(!menu.hidden));
+    };
+    $('repo-key-picker-button').onclick = () => {
+      const menu = $('repo-key-picker-menu');
+      menu.hidden = !menu.hidden;
+      $('repo-key-picker-button').setAttribute('aria-expanded', String(!menu.hidden));
+    };
+    document.addEventListener('click', event => {
+      if (event.target.closest('.model-picker') || event.target.closest('.field-picker')) return;
+      $('model-picker-menu').hidden = true;
+      $('model-picker-button').setAttribute('aria-expanded', 'false');
+      $('repo-key-picker-menu').hidden = true;
+      $('repo-key-picker-button').setAttribute('aria-expanded', 'false');
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      $('model-picker-menu').hidden = true;
+      $('model-picker-button').setAttribute('aria-expanded', 'false');
+      $('repo-key-picker-menu').hidden = true;
+      $('repo-key-picker-button').setAttribute('aria-expanded', 'false');
+    });
+    const settingsTabs = [...document.querySelectorAll('.settings-tab')];
+    function selectSettingsTab(selectedTab) {
+      for (const tab of settingsTabs) {
+        const selected = tab === selectedTab;
+        tab.setAttribute('aria-selected', String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+        $(tab.getAttribute('aria-controls')).hidden = !selected;
+      }
+    }
+    for (const [index, tab] of settingsTabs.entries()) {
+      tab.addEventListener('click', () => selectSettingsTab(tab));
+      tab.addEventListener('keydown', event => {
+        const last = settingsTabs.length - 1;
+        const next = {
+          ArrowLeft: index === 0 ? last : index - 1,
+          ArrowRight: index === last ? 0 : index + 1,
+          Home: 0,
+          End: last,
+        }[event.key];
+        if (typeof next !== 'number') return;
+        event.preventDefault();
+        selectSettingsTab(settingsTabs[next]);
+        settingsTabs[next].focus();
+      });
+    }
+    $('show-chat').onclick = () => {
+      showPage(false);
+      const expanded = $('show-chat').getAttribute('aria-expanded') === 'true';
+      $('show-chat').setAttribute('aria-expanded', String(!expanded));
+      renderHistory();
+    };
+    $('show-settings').onclick = () => showPage(true);
+    $('export-conversation').onclick = exportConversation;
+    $('delete-conversation').onclick = deleteConversation;
+    document.addEventListener('pointerdown', event => {
+      if (!event.target.closest('#conversation-context-menu')) closeConversationContextMenu();
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') closeConversationContextMenu();
+    });
+    window.addEventListener('resize', closeConversationContextMenu);
+    showPage(false);
+    renderHistory();
+    loadConversationHistory().then(() => {
+      let currentChatId;
+      try { currentChatId = sessionStorage.getItem(currentChatKey); } catch {}
+      const currentChat = chatHistory.find(chat => chat.id === currentChatId);
+      if (currentChat) restoreConversation(currentChat);
+    }).catch(error => hint(`无法加载历史会话。${error.message}`, true));
+    loadSettings().then(loaded => {
+      if (!loaded) settingsStatus('部分设置暂时无法加载。', true);
+    });
+    api('/health').then(() => {
+      $('health').textContent = '服务在线';
+      $('health').dataset.state = 'online';
+    }).catch(() => {
+      $('health').textContent = '服务离线';
+      $('health').dataset.state = 'offline';
+    });
+  </script>
+</body>
+</html>

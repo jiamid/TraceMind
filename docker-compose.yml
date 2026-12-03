@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: tracemind-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tracemind
+      POSTGRES_USER: tracemind
+      POSTGRES_PASSWORD: tracemind
+    ports:
+      - "5432:5432"
+    volumes:
+      - tracemind-postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tracemind -d tracemind"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  tracemind-postgres-data:

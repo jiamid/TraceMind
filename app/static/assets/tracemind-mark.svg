@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title>TraceMind</title>
+  <rect width="64" height="64" rx="16" fill="#245741"/>
+  <path d="M19 18.5 30 32 19 45.5M34 44h12" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
