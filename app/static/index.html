@@ -57,6 +57,20 @@
     .conversation-item:hover, .conversation-item[aria-current="page"] { color: var(--accent); background: var(--soft); }
     .conversation-more { padding: 6px 9px; border: 0; text-align: left; color: var(--muted); background: transparent; font-size: 12px; }
     .conversation-more:hover { color: var(--accent); }
+    .history-page { flex: 1; min-height: 0; overflow: auto; padding: 28px; }
+    .history-content { width: min(100%, 1100px); margin: 0 auto; }
+    .history-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+    .history-list { display: grid; gap: 12px; }
+    .anomaly-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 22px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+    .anomaly-title { margin-bottom: 5px; font-size: 16px; font-weight: 650; }
+    .anomaly-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .anomaly-meta { display: flex; flex-wrap: wrap; gap: 7px 15px; margin-top: 10px; color: var(--muted); font-size: 13px; }
+    .anomaly-status { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; background: var(--soft); color: var(--accent); }
+    .anomaly-status.unfixed { color: var(--danger); background: #fbecee; }
+    .anomaly-status.ignored { color: var(--muted); }
+    .anomaly-actions { display: flex; align-items: center; gap: 8px; }
+    .empty-state { padding: 52px 20px; border: 1px dashed var(--line); border-radius: 14px; text-align: center; }
+    @media (max-width: 700px) { .history-page { padding: 20px 15px; } .anomaly-card { grid-template-columns: 1fr; gap: 13px; } .anomaly-actions { justify-content: flex-end; } }
     .conversation-context-menu { position: fixed; z-index: 20; min-width: 128px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 12px 35px #16271d20; }
     .conversation-context-menu button { width: 100%; padding: 7px 10px; border: 0; border-radius: 7px; text-align: left; color: var(--text); background: transparent; font-size: 13px; }
     .conversation-context-menu button:last-child { color: var(--danger); }
@@ -183,6 +197,7 @@
     <aside class="sidebar" aria-label="主导航">
       <div class="brand"><img class="mark" src="/static/assets/tracemind-mark.svg" alt="" aria-hidden="true" /> TraceMind</div>
       <button id="new-chat" class="button" type="button"><span class="nav-icon" aria-hidden="true">＋</span>新对话</button>
+      <button id="show-anomalies" class="button quiet" type="button"><span class="nav-icon" aria-hidden="true">◌</span>历史异常点</button>
       <div class="project-list">
         <button id="show-chat" class="button quiet project-row" type="button" aria-expanded="true">
           <span class="nav-icon" aria-hidden="true">▤</span><span class="project-label">异常分析</span><span id="chat-history-toggle" class="project-chevron" aria-hidden="true">⌃</span>
@@ -254,6 +269,12 @@
             <div class="settings-heading"><h2>已添加的仓库</h2><button class="button primary" type="button" data-open-dialog="repo-dialog">＋ 添加</button></div>
             <div id="repo-list" class="admin-list muted"></div>
           </section>
+        </div>
+      </main>
+      <main id="historical-anomalies-page" class="history-page" hidden>
+        <div class="history-content">
+          <div class="history-heading"><div><h1>历史异常点</h1><p class="muted">分析结果会自动整理到这里，可重新检查修复状态。</p></div><button id="refresh-anomalies" class="button" type="button">刷新</button></div>
+          <div id="historical-anomalies-list" class="history-list"></div>
         </div>
       </main>
     </div>
@@ -343,13 +364,18 @@
       return envelope.data;
     }
 
-    function showPage(settings) {
-      $('analysis-page').hidden = settings;
+    function showPage(page) {
+      const settings = page === 'settings';
+      const anomalies = page === 'anomalies';
+      $('analysis-page').hidden = settings || anomalies;
       $('settings-page').hidden = !settings;
-      $('page-title').textContent = settings ? '基础设置' : '异常分析';
-      $('show-chat').setAttribute('aria-current', settings ? 'false' : 'page');
+      $('historical-anomalies-page').hidden = !anomalies;
+      $('page-title').textContent = settings ? '基础设置' : anomalies ? '历史异常点' : '异常分析';
+      $('show-chat').setAttribute('aria-current', page === 'analysis' ? 'page' : 'false');
       $('show-settings').setAttribute('aria-current', settings ? 'page' : 'false');
-      if (!settings) scrollThread();
+      $('show-anomalies').setAttribute('aria-current', anomalies ? 'page' : 'false');
+      if (page === 'analysis') scrollThread();
+      if (anomalies) loadHistoricalAnomalies();
     }
 
     function scrollThread(update = () => {}, force = false) {
@@ -486,9 +512,85 @@
     function renderUsage(usage) {
       if (!usage) return null;
       const total = usage.total_tokens == null ? '—' : usage.total_tokens;
-      const input = usage.input_tokens == null ? '—' : usage.input_tokens;
+      const input = usage.input_tokens == null ? null : usage.input_tokens;
+      const cached = usage.cache_read_tokens == null ? 0 : usage.cache_read_tokens;
+      const uncached = input == null ? '—' : input - cached;
       const output = usage.output_tokens == null ? '—' : usage.output_tokens;
-      return element('p', 'usage muted', `Token 消耗：${total}（输入 ${input} · 输出 ${output}）`);
+      const inputLabel = input == null ? '输入 —' : `输入 ${input}（未命中缓存 ${uncached} · 命中缓存 ${cached}）`;
+      return element('p', 'usage muted', `Token 消耗：${total}（${inputLabel} · 输出 ${output}）`);
+    }
+
+    function anomalyStatusLabel(status) {
+      return {fixed: '已修复', unfixed: '未修复', ignored: '已忽略', pending: '检查中'}[status] || status;
+    }
+
+    function formatDate(value) {
+      if (!value) return '尚未检查';
+      return new Date(value).toLocaleString('zh-CN', {dateStyle: 'medium', timeStyle: 'short'});
+    }
+
+    function renderHistoricalAnomalies(items) {
+      const list = $('historical-anomalies-list');
+      if (!items.length) {
+        list.replaceChildren(element('div', 'empty-state muted', '暂无历史异常点。完成一次异常分析后会自动出现在这里。'));
+        return;
+      }
+      const rows = items.map(item => {
+        const card = element('article', 'anomaly-card');
+        const body = element('div');
+        body.append(element('h2', 'anomaly-title', item.title));
+        body.append(element('p', 'anomaly-description', item.description));
+        const meta = element('div', 'anomaly-meta');
+        const status = element('span', `anomaly-status ${item.status}`, anomalyStatusLabel(item.status));
+        meta.append(status, element('span', null, `仓库：${item.repositories?.length ? item.repositories.join('、') : '全部仓库'}`));
+        meta.append(element('span', null, item.last_checked_at ? `最近检查：${formatDate(item.last_checked_at)}` : '尚未检查'));
+        if (item.check_summary) meta.append(element('span', null, item.check_summary));
+        body.append(meta);
+        const actions = element('div', 'anomaly-actions');
+        if (item.status !== 'fixed' && item.status !== 'ignored') {
+          const check = element('button', 'button primary', '检查');
+          check.type = 'button';
+          check.onclick = async () => {
+            check.disabled = true;
+            check.textContent = '检查中…';
+            try {
+              await api(`/analysis/historical-anomalies/${item.id}/check`, 'POST');
+              await loadHistoricalAnomalies();
+            } catch (error) {
+              notice(`检查失败。${error.message}`, true);
+              check.disabled = false;
+              check.textContent = '检查';
+            }
+          };
+          actions.append(check);
+        }
+        if (item.status !== 'ignored' && item.status !== 'fixed') {
+          const ignore = element('button', 'button', '忽略');
+          ignore.type = 'button';
+          ignore.onclick = async () => {
+            ignore.disabled = true;
+            try {
+              await api(`/analysis/historical-anomalies/${item.id}/ignore`, 'POST');
+              await loadHistoricalAnomalies();
+            } catch (error) {
+              notice(`忽略失败。${error.message}`, true);
+              ignore.disabled = false;
+            }
+          };
+          actions.append(ignore);
+        }
+        card.append(body, actions);
+        return card;
+      });
+      list.replaceChildren(...rows);
+    }
+
+    async function loadHistoricalAnomalies() {
+      try {
+        renderHistoricalAnomalies(await api('/analysis/historical-anomalies'));
+      } catch (error) {
+        $('historical-anomalies-list').replaceChildren(element('p', 'error', `无法加载历史异常。${error.message}`));
+      }
     }
 
     function handleEvent(activeSession, event) {
@@ -639,9 +741,12 @@
     function renderUsageMarkdown(usage) {
       if (!usage) return '';
       const total = usage.total_tokens == null ? '—' : usage.total_tokens;
-      const input = usage.input_tokens == null ? '—' : usage.input_tokens;
+      const input = usage.input_tokens == null ? null : usage.input_tokens;
+      const cached = usage.cache_read_tokens == null ? 0 : usage.cache_read_tokens;
+      const uncached = input == null ? '—' : input - cached;
       const output = usage.output_tokens == null ? '—' : usage.output_tokens;
-      return `Token 消耗：${total}（输入 ${input} · 输出 ${output}）`;
+      const inputLabel = input == null ? '输入 —' : `输入 ${input}（未命中缓存 ${uncached} · 命中缓存 ${cached}）`;
+      return `Token 消耗：${total}（${inputLabel} · 输出 ${output}）`;
     }
 
     async function loadConversationHistory() {
@@ -665,7 +770,7 @@
       $('thread').replaceChildren();
       $('welcome').hidden = false;
       try { sessionStorage.removeItem(currentChatKey); } catch {}
-      showPage(false);
+      showPage('analysis');
       renderHistory();
       updateComposer();
       hint();
@@ -1163,12 +1268,14 @@
       });
     }
     $('show-chat').onclick = () => {
-      showPage(false);
+      showPage('analysis');
       const expanded = $('show-chat').getAttribute('aria-expanded') === 'true';
       $('show-chat').setAttribute('aria-expanded', String(!expanded));
       renderHistory();
     };
-    $('show-settings').onclick = () => showPage(true);
+    $('show-settings').onclick = () => showPage('settings');
+    $('show-anomalies').onclick = () => showPage('anomalies');
+    $('refresh-anomalies').onclick = loadHistoricalAnomalies;
     $('export-conversation').onclick = exportConversation;
     $('delete-conversation').onclick = deleteConversation;
     document.addEventListener('pointerdown', event => {
@@ -1178,7 +1285,7 @@
       if (event.key === 'Escape') closeConversationContextMenu();
     });
     window.addEventListener('resize', closeConversationContextMenu);
-    showPage(false);
+    showPage('analysis');
     renderHistory();
     loadConversationHistory().then(() => {
       let currentChatId;

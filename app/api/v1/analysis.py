@@ -16,6 +16,14 @@ from app.db.dao.analysis_conversations import (
     list_conversations,
     set_conversation_title,
 )
+from app.db.dao.historical_anomalies import (
+    create_anomaly,
+    get_anomaly,
+    ignore_anomaly,
+    list_anomalies,
+    update_anomaly_check,
+)
+from app.db.dao.repositories import get_repository, list_repositories
 from app.models.response import BaseRespModel
 from app.models.schemas import AnalyzeRequest
 
@@ -43,6 +51,34 @@ async def analyze_manual(request: AnalyzeRequest):
         return BaseRespModel(data=await run_analysis(request))
     except (RuntimeError, ValueError, OSError) as exc:
         raise HTTPException(status_code=502, detail=f"Agent analysis failed: {exc}") from exc
+
+
+@router.get("/historical-anomalies", response_model=BaseRespModel)
+async def historical_anomalies():
+    return BaseRespModel(data=await list_anomalies())
+
+
+@router.post("/historical-anomalies/{anomaly_id}/ignore", response_model=BaseRespModel)
+async def ignore_historical_anomaly(anomaly_id: UUID):
+    if not await ignore_anomaly(anomaly_id):
+        raise HTTPException(status_code=404, detail="历史异常不存在")
+    return BaseRespModel(data={"status": "ignored"})
+
+
+@router.post("/historical-anomalies/{anomaly_id}/check", response_model=BaseRespModel)
+async def check_historical_anomaly(anomaly_id: UUID):
+    anomaly = await get_anomaly(anomaly_id)
+    if not anomaly:
+        raise HTTPException(status_code=404, detail="历史异常不存在")
+    repository_ids = [int(item) for item in anomaly["repository_ids"]]
+    agent = await ExceptionAgent.create(settings, repository_ids)
+    try:
+        result = await agent.check(anomaly["title"], anomaly["description"], anomaly["logs"])
+    except (RuntimeError, ValueError, OSError) as exc:
+        raise HTTPException(status_code=502, detail=f"异常检查失败: {exc}") from exc
+    status = "fixed" if result.fixed else "unfixed"
+    await update_anomaly_check(anomaly_id, status, result.summary)
+    return BaseRespModel(data={"status": status, "summary": result.summary})
 
 
 @router.post("/conversations", response_model=BaseRespModel[dict[str, UUID]], status_code=201)
@@ -80,6 +116,7 @@ async def analysis_websocket(websocket: WebSocket):
     processed_count = 0
     model_history = []
     conversation_id: UUID | None = None
+    anomaly_reported = False
     agent: ExceptionAgent | None = None
     analysis_task = receive_task = event_task = None
 
@@ -95,7 +132,7 @@ async def analysis_websocket(websocket: WebSocket):
         events.put_nowait(event)
 
     async def run_rounds(request: AnalyzeRequest, supplements: tuple[str, ...] = ()) -> None:
-        nonlocal agent, processed_count
+        nonlocal agent, processed_count, anomaly_reported
         while True:
             if conversation_id is not None:
                 supplements = tuple(unprocessed)
@@ -112,7 +149,28 @@ async def analysis_websocket(websocket: WebSocket):
                         "type": "result",
                         "data": result.model_dump(mode="json"),
                         "usage": agent.last_usage,
+                        "anomaly_reported": False,
                     }
+                    if not anomaly_reported and result.reportable:
+                        try:
+                            repositories = (
+                                [await get_repository(repository_id) for repository_id in request.repository_ids]
+                                if request.repository_ids
+                                else await list_repositories()
+                            )
+                            repository_names = [item["name"] for item in repositories if item]
+                            await create_anomaly(
+                                title=result.title,
+                                description=f"{result.summary}\n\n根因：{result.root_cause}",
+                                logs=[entry.model_dump(mode="json") for entry in request.logs],
+                                repository_ids=request.repository_ids,
+                                repositories=repository_names,
+                                conversation_id=conversation_id,
+                            )
+                            anomaly_reported = True
+                            event["anomaly_reported"] = True
+                        except Exception:
+                            logger.exception("Could not persist historical anomaly")
                     if conversation_id is not None:
                         await set_conversation_title(conversation_id, result.title)
                         event["processed_count"] = processed_count + len(supplements)
@@ -165,6 +223,7 @@ async def analysis_websocket(websocket: WebSocket):
                         supplements.append(event["message"])
                     elif event["type"] == "result":
                         processed_count = event["processed_count"]
+                        anomaly_reported = event.get("anomaly_reported", event.get("data", {}).get("reportable", False))
                 unprocessed = supplements[processed_count:]
                 start = start and not model_history
             elif start:

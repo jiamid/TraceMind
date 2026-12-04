@@ -33,6 +33,7 @@ class CodeReference(BaseModel):
 
 class AnalysisResult(BaseModel):
     title: str = Field(min_length=1, max_length=40)
+    reportable: bool = False
     summary: str
     root_cause: str
     confidence: float = Field(ge=0, le=1)
@@ -40,3 +41,8 @@ class AnalysisResult(BaseModel):
     code_references: list[CodeReference]
     suggested_fix: str
     next_steps: list[str]
+
+
+class AnomalyCheckResult(BaseModel):
+    fixed: bool
+    summary: str

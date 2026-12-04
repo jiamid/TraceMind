@@ -12,7 +12,7 @@ from app.core.defaults import (
     DEFAULT_MODEL_BASE_URL,
     DEFAULT_MODEL_NAME,
 )
-from app.db.schema import ANALYSIS_CONVERSATIONS
+from app.db.schema import ANALYSIS_CONVERSATIONS, HISTORICAL_ANOMALIES
 
 
 class Database:
@@ -27,6 +27,7 @@ class Database:
     async def initialize(self) -> None:
         async with self.connection() as connection:
             await connection.execute(text(ANALYSIS_CONVERSATIONS))
+            await connection.execute(text(HISTORICAL_ANOMALIES))
             await connection.execute(text(
                 "ALTER TABLE analysis_conversations ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()"
             ))

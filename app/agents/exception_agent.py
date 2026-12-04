@@ -11,7 +11,7 @@ from app.core.config import Settings
 from app.db.dao.model_configs import get_model_config
 from app.db.dao.repositories import get_repository, list_repositories
 from app.db.dao.ssh_keys import get_ssh_key
-from app.models.schemas import AnalysisResult, AnalyzeRequest
+from app.models.schemas import AnalysisResult, AnalyzeRequest, AnomalyCheckResult
 from app.tools.git import GitRepositoryManager
 from app.tools.repository import RepositoryInspector
 
@@ -25,7 +25,16 @@ repository names, concrete file paths, and line numbers when possible. Separate 
 hypotheses, avoid inventing code, and give an actionable fix. Write the analysis in Simplified
 Chinese while preserving code identifiers. Include a concise Chinese title in the title field,
 limited to 20 Chinese characters when possible. The title should summarize the exception and
-remain useful in a conversation list.
+remain useful in a conversation list. Set reportable to true only when the evidence shows a
+reproducible or clearly identifiable code defect in one or more repositories. Set reportable to
+false for expected behavior, configuration mistakes, infrastructure or dependency failures,
+insufficient evidence, and general troubleshooting questions. Only reportable results are stored
+as historical anomalies.
+"""
+
+CHECK_PROMPT = """你是 TraceMind 的异常复查 Agent。请检查下面记录的历史异常是否已经被当前仓库代码修复。
+使用仓库搜索和文件读取工具验证代码现状。只有当异常触发路径已经不存在或明确修复时 fixed 才为 true。
+如果仍可能发生、证据不足或代码仍存在问题，fixed 必须为 false。用简体中文简洁说明检查结论和证据。
 """
 
 
@@ -48,6 +57,9 @@ class ExceptionAgent:
         self.agent = Agent(model, output_type=AnalysisResult, system_prompt=SYSTEM_PROMPT)
         self.agent.tool_plain(self.search_repository)
         self.agent.tool_plain(self.read_repository_file)
+        self.check_agent = Agent(model, output_type=AnomalyCheckResult, system_prompt=CHECK_PROMPT)
+        self.check_agent.tool_plain(self.search_repository)
+        self.check_agent.tool_plain(self.read_repository_file)
 
     @classmethod
     async def create(
@@ -154,10 +166,25 @@ class ExceptionAgent:
             self.last_usage = {
                 "requests": usage_data.get("requests"),
                 "input_tokens": usage_data.get("input_tokens", usage_data.get("request_tokens")),
+                "cache_read_tokens": usage_data.get("cache_read_tokens", 0),
                 "output_tokens": usage_data.get("output_tokens", usage_data.get("response_tokens")),
-                "total_tokens": usage_data.get("total_tokens"),
+                "total_tokens": (
+                    usage_data.get("input_tokens", usage_data.get("request_tokens", 0))
+                    + usage_data.get("output_tokens", usage_data.get("response_tokens", 0))
+                ),
                 "details": usage_data.get("details", {}),
             }
         else:
             self.last_usage = None
+        return result.output
+
+    async def check(self, title: str, description: str, logs: list[dict]) -> AnomalyCheckResult:
+        log_text = "\n".join(str(item.get("line", "")) for item in logs)
+        repositories = ", ".join(self.repository_configs) or "default"
+        prompt = (
+            f"历史异常：{title}\n异常描述：{description}\n原始日志：\n{log_text}\n"
+            f"可检查仓库：{repositories}"
+        )
+        self.progress("thinking", "Agent 正在复查历史异常是否已经修复")
+        result = await self.check_agent.run(prompt)
         return result.output
