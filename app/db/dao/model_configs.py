@@ -40,6 +40,9 @@ async def get_model_config(model_id: int | None = None) -> dict | None:
 async def create_model_config(payload: dict) -> dict:
     async with database.connection() as connection:
         has_models = await connection.scalar(text("SELECT EXISTS (SELECT 1 FROM model_profiles)"))
+        is_default = not has_models or payload.get("is_default", False)
+        if is_default:
+            await connection.execute(text("UPDATE model_profiles SET is_default = false"))
         result = await connection.execute(
             text("""
                 INSERT INTO model_profiles(name, base_url, api_key, model_name, is_default, created_at, updated_at)
@@ -51,15 +54,11 @@ async def create_model_config(payload: dict) -> dict:
                 "base_url": payload["base_url"],
                 "api_key": encrypt(payload.get("api_key")),
                 "model_name": payload["model_name"],
-                "is_default": not has_models or payload.get("is_default", False),
+                "is_default": is_default,
                 "now": database.now(),
             },
         )
         item = _decode(result.mappings().one())
-        if item["is_default"]:
-            await connection.execute(
-                text("UPDATE model_profiles SET is_default = false WHERE id <> :id"), {"id": item["id"]}
-            )
     return item
 
 
@@ -69,7 +68,7 @@ async def update_model_config(model_id: int, payload: dict) -> dict | None:
         return None
     api_key = payload.get("api_key") or current["api_key"]
     async with database.connection() as connection:
-        result = await connection.execute(
+        await connection.execute(
             text("""
                 UPDATE model_profiles
                 SET name = :name, base_url = :base_url, api_key = :api_key,
@@ -86,8 +85,14 @@ async def update_model_config(model_id: int, payload: dict) -> dict | None:
                 "now": database.now(),
             },
         )
-        row = result.mappings().first()
-    return _decode(row) if row else None
+        if payload.get("is_default"):
+            await connection.execute(
+                text("UPDATE model_profiles SET is_default = false WHERE id <> :id"), {"id": model_id}
+            )
+            await connection.execute(
+                text("UPDATE model_profiles SET is_default = true WHERE id = :id"), {"id": model_id}
+            )
+    return await get_model_config(model_id)
 
 
 async def delete_model_config(model_id: int) -> bool:
@@ -132,5 +137,6 @@ async def save_model_config(payload: dict) -> dict:
             "base_url": payload["base_url"],
             "api_key": payload["api_key"],
             "model_name": payload["model_name"],
+            "is_default": current["is_default"],
         })
     return await create_model_config({"name": payload["model_name"], **payload, "is_default": True})

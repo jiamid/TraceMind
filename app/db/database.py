@@ -76,6 +76,18 @@ class Database:
                     updated_at TIMESTAMPTZ NOT NULL
                 )
             """))
+            await connection.execute(text("""
+                UPDATE model_profiles
+                SET is_default = false
+                WHERE is_default AND id <> (
+                    SELECT id FROM model_profiles WHERE is_default ORDER BY id LIMIT 1
+                )
+            """))
+            await connection.execute(text("""
+                CREATE UNIQUE INDEX IF NOT EXISTS model_profiles_one_default
+                ON model_profiles (is_default)
+                WHERE is_default
+            """))
             create_log_sources = await connection.scalar(text("SELECT to_regclass('log_sources') IS NULL"))
             await connection.execute(text("""
                 CREATE TABLE IF NOT EXISTS log_sources (

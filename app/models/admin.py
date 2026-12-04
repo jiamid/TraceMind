@@ -34,6 +34,7 @@ class ModelConfigUpdate(BaseModel):
     base_url: str = "https://api.openai.com/v1"
     api_key: str = ""
     model_name: str = "gpt-4o-mini"
+    is_default: bool | None = None
 
 
 class ModelConfigItem(BaseModel):

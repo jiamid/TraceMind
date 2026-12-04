@@ -29,6 +29,22 @@ async def get_repository(repository_id: int) -> dict | None:
         return dict(row) if row else None
 
 
+async def update_repository(repository_id: int, payload: dict) -> dict | None:
+    async with database.connection() as connection:
+        result = await connection.execute(
+            text("""
+                UPDATE repositories
+                SET name = :name, git_url = :git_url, branch = :branch,
+                    key_id = :key_id, updated_at = :updated_at
+                WHERE id = :id
+                RETURNING id, name, git_url, branch, key_id, local_path, created_at, updated_at
+            """),
+            {**payload, "id": repository_id, "updated_at": database.now()},
+        )
+        row = result.mappings().first()
+        return dict(row) if row else None
+
+
 async def delete_repository(repository_id: int) -> bool:
     async with database.connection() as connection:
         result = await connection.execute(

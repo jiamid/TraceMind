@@ -18,7 +18,7 @@ class LokiQuery(BaseModel):
 
 
 class AnalyzeRequest(BaseModel):
-    logs: list[LogEntry] = Field(min_length=1, max_length=500)
+    logs: list[LogEntry] = Field(default_factory=list, max_length=500)
     question: str | None = None
     source_id: int | None = None
     repository_ids: list[int] = Field(default_factory=list, max_length=20)

@@ -151,6 +151,8 @@
     @keyframes button-spin { to { transform: rotate(360deg); } }
     .field { display: grid; gap: 5px; margin-block: 11px; color: var(--muted); font-size: 13px; }
     .field input, .field select, .field textarea { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px 9px; color: var(--text); background: var(--background); }
+    .checkbox-field { display: flex; align-items: center; gap: 8px; }
+    .checkbox-field input { width: auto; margin: 0; }
     .field textarea { min-height: 88px; resize: vertical; }
     .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
     .settings { flex: 1; overflow: auto; }
@@ -285,10 +287,10 @@
     <form id="model-form">
       <label class="field">名称<input id="model-name" required /></label>
       <label class="field">Base URL<input id="model-base" type="url" required /></label>
-      <label class="field">API Key<input id="model-key" type="password" required /></label>
+      <label class="field">API Key<input id="model-key" type="password" /></label>
       <label class="field">Model Name<input id="model-id-name" required /></label>
-      <label class="field"><span>设为默认模型</span><input id="model-default" type="checkbox" /></label>
-      <div class="dialog-actions"><button class="button primary">添加模型</button></div>
+      <label class="field checkbox-field"><input id="model-default" type="checkbox" /><span>设为默认模型</span></label>
+      <div class="dialog-actions"><button id="model-submit" class="button primary" type="submit">添加模型</button></div>
     </form>
   </dialog>
   <dialog id="ssh-dialog" aria-labelledby="ssh-dialog-title">
@@ -301,7 +303,7 @@
   </dialog>
   <dialog id="repo-dialog" aria-labelledby="repo-dialog-title">
     <div class="dialog-heading"><h2 id="repo-dialog-title">添加仓库</h2><form method="dialog"><button class="button quiet" aria-label="关闭">×</button></form></div>
-    <form id="repo-form"><label class="field">名称<input id="repo-name" required /></label><label class="field">Git 地址<input id="repo-url" placeholder="git@github.com:org/service.git" required /></label><div class="columns"><label class="field">分支<input id="repo-branch" value="main" required /></label><label class="field">SSH Key<div class="field-picker"><select id="repo-key" hidden aria-hidden="true"><option value="">不使用</option></select><button id="repo-key-picker-button" class="field-picker-button" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="repo-key-picker-menu"><span id="repo-key-picker-label" class="field-picker-label">不使用</span><span class="field-picker-chevron" aria-hidden="true">⌃</span></button><div id="repo-key-picker-menu" class="field-picker-menu" role="listbox" aria-label="选择 SSH Key" hidden></div></div></label></div><div class="dialog-actions"><span id="repo-status" class="dialog-status" role="status"></span><button class="button primary" type="submit">添加仓库</button></div></form>
+    <form id="repo-form"><label class="field">名称<input id="repo-name" required /></label><label class="field">Git 地址<input id="repo-url" placeholder="git@github.com:org/service.git" required /></label><div class="columns"><label class="field">分支<input id="repo-branch" value="main" required /></label><label class="field">SSH Key<div class="field-picker"><select id="repo-key" hidden aria-hidden="true"><option value="">不使用</option></select><button id="repo-key-picker-button" class="field-picker-button" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="repo-key-picker-menu"><span id="repo-key-picker-label" class="field-picker-label">不使用</span><span class="field-picker-chevron" aria-hidden="true">⌃</span></button><div id="repo-key-picker-menu" class="field-picker-menu" role="listbox" aria-label="选择 SSH Key" hidden></div></div></label></div><div class="dialog-actions"><span id="repo-status" class="dialog-status" role="status"></span><button id="repo-submit" class="button primary" type="submit">添加仓库</button></div></form>
   </dialog>
 
   <dialog id="loki-dialog" aria-labelledby="loki-title">
@@ -652,7 +654,7 @@
         button.type = 'button';
         button.dataset.conversationId = chat.id;
         button.title = chat.title;
-        button.setAttribute('aria-current', String(chat.id === session?.id));
+        button.setAttribute('aria-current', chat.id === session?.id ? 'page' : 'false');
         button.onclick = () => restoreConversation(chat);
         button.oncontextmenu = event => {
           event.preventDefault();
@@ -857,11 +859,11 @@
         if (session.state !== 'open' || session.socket.readyState !== WebSocket.OPEN) return;
         session.socket.send(JSON.stringify({type: 'chat', message: text}));
       } else {
-        const logs = attachment?.logs ?? prompt.value.split(/\r?\n/).filter(line => line.trim()).map(line => ({line}));
-        if (!logs.length) return;
+        const logs = attachment?.logs ?? [];
+        if (!attachment && !text) return;
         if (logs.length > 500) return hint('每次最多分析 500 条日志。', true);
-        const question = attachment ? text || null : null;
-        const title = (question || attachment?.name || logs[0].line.trim()).slice(0, 100);
+        const question = text || null;
+        const title = (question || attachment?.name || logs[0]?.line?.trim() || '新对话').slice(0, 100);
         const activeSession = {state: 'connecting', round: null};
         session = activeSession;
         hint('正在保存新对话…');
@@ -882,7 +884,7 @@
           return;
         }
         showConversation(title);
-        addUserMessage(question, logs);
+        addUserMessage(question, attachment ? logs : null);
         openSession(activeSession, 'start');
         hint('正在连接分析服务…');
         attachment = null;
@@ -1042,6 +1044,37 @@
       syncKeyPicker();
     }
 
+    let editingModelId = null;
+    let editingRepositoryId = null;
+
+    function openRepositoryDialog(repository = null) {
+      editingRepositoryId = repository?.id ?? null;
+      $('repo-dialog-title').textContent = repository ? '编辑仓库' : '添加仓库';
+      $('repo-submit').textContent = repository ? '保存修改' : '添加仓库';
+      $('repo-name').value = repository?.name || '';
+      $('repo-url').value = repository?.git_url || '';
+      $('repo-branch').value = repository?.branch || 'main';
+      $('repo-key').value = repository?.key_id == null ? '' : String(repository.key_id);
+      syncKeyPicker();
+      $('repo-status').textContent = '';
+      $('repo-status').classList.remove('error');
+      $('repo-dialog').showModal();
+    }
+
+    function openModelDialog(model = null) {
+      editingModelId = model?.id ?? null;
+      $('model-dialog-title').textContent = model ? '编辑模型' : '添加模型';
+      $('model-submit').textContent = model ? '保存修改' : '添加模型';
+      $('model-name').value = model?.name || '';
+      $('model-base').value = model?.base_url || 'https://api.openai.com/v1';
+      $('model-key').value = '';
+      $('model-key').placeholder = model ? '留空则保留当前 API Key' : '';
+      $('model-id-name').value = model?.model_name || 'gpt-4o-mini';
+      $('model-default').checked = Boolean(model?.is_default);
+      $('model-default').disabled = Boolean(model?.is_default);
+      $('model-dialog').showModal();
+    }
+
     function renderAdminList(id, path, items, label, fallback, consequence = '') {
       const rows = items.map(item => {
         const row = element('div', 'admin-item');
@@ -1066,6 +1099,10 @@
             }
           };
           actions.append(testButton);
+          const editButton = element('button', 'button quiet', '编辑');
+          editButton.type = 'button';
+          editButton.onclick = () => openRepositoryDialog(item);
+          actions.append(editButton);
         }
         if (path === 'models' && !item.is_default) {
           const defaultButton = element('button', 'button quiet', '设为默认');
@@ -1084,6 +1121,12 @@
             }
           };
           actions.append(defaultButton);
+        }
+        if (path === 'models') {
+          const editButton = element('button', 'button quiet', '编辑');
+          editButton.type = 'button';
+          editButton.onclick = () => openModelDialog(item);
+          actions.append(editButton);
         }
         const button = element('button', 'button quiet delete-button', '删除');
         button.type = 'button';
@@ -1196,24 +1239,87 @@
       });
     }
 
-    configureForm('model-form', 'models', () => ({name: $('model-name').value, base_url: $('model-base').value, api_key: $('model-key').value, model_name: $('model-id-name').value, is_default: $('model-default').checked}), 'POST', '正在添加模型…', '模型已添加。');
+    $('model-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      const form = $('model-form');
+      const button = $('model-submit');
+      const isEditing = editingModelId !== null;
+      button.disabled = true;
+      button.classList.add('is-loading');
+      button.setAttribute('aria-busy', 'true');
+      settingsStatus(isEditing ? '正在保存模型修改…' : '正在添加模型…');
+      try {
+        await api(
+          isEditing ? `/admin/models/${editingModelId}` : '/admin/models',
+          isEditing ? 'PUT' : 'POST',
+          {
+            name: $('model-name').value,
+            base_url: $('model-base').value,
+            api_key: $('model-key').value,
+            model_name: $('model-id-name').value,
+            is_default: $('model-default').checked,
+          },
+        );
+        const loaded = await loadSettings();
+        form.closest('dialog')?.close();
+        form.reset();
+        editingModelId = null;
+        settingsStatus(loaded ? (isEditing ? '模型修改已保存。' : '模型已添加。') : '模型已保存，部分设置暂时无法重新加载。', !loaded);
+      } catch (error) {
+        settingsStatus(error.message, true);
+      } finally {
+        button.disabled = false;
+        button.classList.remove('is-loading');
+        button.removeAttribute('aria-busy');
+      }
+    });
     configureForm('ssh-form', 'ssh-keys', () => ({name: $('ssh-name').value, private_key: $('ssh-private').value, passphrase: $('ssh-pass').value || null}));
     configureForm('source-form', 'log-sources', () => ({name: $('source-name').value, endpoint: $('source-endpoint').value, datasource_uid: $('source-uid').value, api_key: $('source-key').value || null}));
-    configureForm(
-      'repo-form',
-      'repositories',
-      () => ({name: $('repo-name').value, git_url: $('repo-url').value, branch: $('repo-branch').value, key_id: Number($('repo-key').value) || null}),
-      'POST',
-      '正在验证 Git 地址并克隆仓库，请稍候…',
-      '仓库已验证、克隆并添加。',
-      'repo-status',
-    );
+    $('repo-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      const form = $('repo-form');
+      const button = $('repo-submit');
+      const isEditing = editingRepositoryId !== null;
+      button.disabled = true;
+      button.classList.add('is-loading');
+      button.setAttribute('aria-busy', 'true');
+      $('repo-status').textContent = isEditing ? '正在验证仓库修改，请稍候…' : '正在验证 Git 地址并克隆仓库，请稍候…';
+      $('repo-status').classList.remove('error');
+      try {
+        await api(
+          isEditing ? `/admin/repositories/${editingRepositoryId}` : '/admin/repositories',
+          isEditing ? 'PUT' : 'POST',
+          {
+            name: $('repo-name').value,
+            git_url: $('repo-url').value,
+            branch: $('repo-branch').value,
+            key_id: Number($('repo-key').value) || null,
+          },
+        );
+        const loaded = await loadSettings();
+        form.closest('dialog')?.close();
+        form.reset();
+        editingRepositoryId = null;
+        settingsStatus(loaded ? (isEditing ? '仓库修改已保存。' : '仓库已验证、克隆并添加。') : '仓库已保存，部分设置暂时无法重新加载。', !loaded);
+      } catch (error) {
+        $('repo-status').textContent = error.message;
+        $('repo-status').classList.add('error');
+      } finally {
+        button.disabled = false;
+        button.classList.remove('is-loading');
+        button.removeAttribute('aria-busy');
+      }
+    });
     for (const button of document.querySelectorAll('[data-open-dialog]')) {
       button.addEventListener('click', () => {
         const dialog = $(button.dataset.openDialog);
+        if (dialog.id === 'model-dialog') {
+          openModelDialog();
+          return;
+        }
         if (dialog.id === 'repo-dialog') {
-          $('repo-status').textContent = '';
-          $('repo-status').classList.remove('error');
+          openRepositoryDialog();
+          return;
         }
         dialog.showModal();
       });

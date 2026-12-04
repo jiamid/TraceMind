@@ -11,12 +11,14 @@ from app.db.dao.model_configs import (
     list_model_configs,
     save_model_config,
     set_default_model_config,
+    update_model_config,
 )
 from app.db.dao.repositories import (
     create_repository,
     delete_repository,
     get_repository,
     list_repositories,
+    update_repository,
 )
 from app.db.dao.ssh_keys import create_ssh_key, delete_ssh_key, get_ssh_key, list_ssh_keys
 from app.models.admin import (
@@ -88,6 +90,24 @@ async def remove_repository(repository_id: int):
     return BaseRespModel(data={"deleted": True})
 
 
+@router.put("/repositories/{repository_id}", response_model=BaseRespModel[RepositoryItem])
+async def edit_repository(repository_id: int, request: RepositoryCreate):
+    repository = await get_repository(repository_id)
+    if not repository:
+        raise HTTPException(status_code=404, detail="仓库不存在")
+    if request.key_id and not any(item["id"] == request.key_id for item in await list_ssh_keys()):
+        raise HTTPException(status_code=404, detail="SSH key 不存在")
+    updated = {**repository, **request.model_dump()}
+    try:
+        ssh_key = await get_ssh_key(updated.get("key_id"))
+        await GitRepositoryManager(settings.repository_root).prepare(updated, ssh_key)
+    except (RuntimeError, OSError, TimeoutError) as exc:
+        logger.exception("Repository update failed: id=%s name=%s", repository["id"], repository["name"])
+        raise HTTPException(status_code=502, detail=f"仓库同步失败，未保存修改：{exc}") from exc
+    updated = await update_repository(repository_id, request.model_dump())
+    return BaseRespModel(data=updated)
+
+
 @router.post("/repositories/{repository_id}/test", response_model=BaseRespModel[dict[str, str]])
 async def test_repository(repository_id: int):
     repository = await get_repository(repository_id)
@@ -124,6 +144,14 @@ async def get_models():
 @router.post("/models", response_model=BaseRespModel[ModelConfigItem])
 async def add_model(request: ModelConfigCreate):
     item = await create_model_config(request.model_dump())
+    return BaseRespModel(data=ModelConfigItem(**item, has_api_key=bool(item["api_key"])))
+
+
+@router.put("/models/{model_id}", response_model=BaseRespModel[ModelConfigItem])
+async def edit_model(model_id: int, request: ModelConfigUpdate):
+    item = await update_model_config(model_id, request.model_dump())
+    if not item:
+        raise HTTPException(status_code=404, detail="模型不存在")
     return BaseRespModel(data=ModelConfigItem(**item, has_api_key=bool(item["api_key"])))
 
 
