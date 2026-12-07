@@ -43,6 +43,11 @@ class AnalysisResult(BaseModel):
     next_steps: list[str]
 
 
+class InputTriageResult(BaseModel):
+    relevant: bool
+    reason: str
+
+
 class AnomalyCheckResult(BaseModel):
     fixed: bool
     summary: str

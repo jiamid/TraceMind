@@ -33,7 +33,9 @@ active_conversations: set[UUID] = set()
 
 
 async def run_analysis(request: AnalyzeRequest):
-    agent = await ExceptionAgent.create(settings, request.repository_ids, request.model_id)
+    agent = await ExceptionAgent.create(
+        settings, request.repository_ids, request.model_id, load_repositories=False
+    )
     return await agent.analyze(request)
 
 
@@ -139,8 +141,14 @@ async def analysis_websocket(websocket: WebSocket):
             status("started", "正在处理补充信息" if supplements else "分析任务已启动")
             try:
                 if agent is None:
-                    report("prepare", "正在加载模型配置和仓库列表")
-                    agent = await ExceptionAgent.create(settings, request.repository_ids, request.model_id, report)
+                    report("prepare", "正在准备输入分析")
+                    agent = await ExceptionAgent.create(
+                        settings,
+                        request.repository_ids,
+                        request.model_id,
+                        report,
+                        load_repositories=False,
+                    )
                     agent.message_history = model_history
                 previous_history = agent.message_history
                 try:

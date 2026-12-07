@@ -11,7 +11,7 @@ from app.core.config import Settings
 from app.db.dao.model_configs import get_model_config
 from app.db.dao.repositories import get_repository, list_repositories
 from app.db.dao.ssh_keys import get_ssh_key
-from app.models.schemas import AnalysisResult, AnalyzeRequest, AnomalyCheckResult
+from app.models.schemas import AnalysisResult, AnalyzeRequest, AnomalyCheckResult, InputTriageResult
 from app.tools.git import GitRepositoryManager
 from app.tools.repository import RepositoryInspector
 
@@ -48,6 +48,16 @@ infrastructure or dependency failures, insufficient evidence, and general troubl
 questions. Only reportable results are stored as historical anomalies.
 """
 
+TRIAGE_PROMPT = """你是 TraceMind 的输入分流 Agent。只判断用户输入是否包含值得进行异常排查的具体信息。
+
+将以下内容判定为 relevant=false：你好、你好啊等开场白，闲聊，随手输入，不完整句子，只说“检查异常”
+或“帮我看看”但没有异常细节的请求，以及没有错误、失败、超时、异常行为或日志上下文的普通问题。
+将以下内容判定为 relevant=true：具体错误消息、异常名称、堆栈、失败请求、错误状态码、超时信息、异常行为
+描述，或包含足够上下文的日志。不要因为内容位于 logs 字段就默认它是日志。
+
+这个阶段禁止调用任何工具，也不要判断仓库、读取代码或提出根因。只返回 relevant 和简短的中文 reason。
+"""
+
 CHECK_PROMPT = """你是 TraceMind 的异常复查 Agent。请检查下面记录的历史异常是否已经被当前仓库代码修复。
 使用仓库搜索和文件读取工具验证代码现状。只有当异常触发路径已经不存在或明确修复时 fixed 才为 true。
 如果仍可能发生、证据不足或代码仍存在问题，fixed 必须为 false。用简体中文简洁说明检查结论和证据。
@@ -61,8 +71,12 @@ class ExceptionAgent:
         repositories: list[dict],
         model,
         progress: Callable[[str, str], None] | None = None,
+        repository_ids: list[int] | None = None,
+        repositories_loaded: bool = True,
     ):
         self.settings = settings
+        self.repository_ids = repository_ids or []
+        self.repositories_loaded = repositories_loaded
         self.repository_manager = GitRepositoryManager(settings.repository_root)
         self.repository_configs = {item["name"]: item for item in repositories}
         self.inspectors: dict[str, RepositoryInspector] = {}
@@ -70,6 +84,7 @@ class ExceptionAgent:
         self.progress = progress or (lambda _event, _message: None)
         self.message_history: list[ModelMessage] = []
         self.last_usage: dict | None = None
+        self.triage_agent = Agent(model, output_type=InputTriageResult, system_prompt=TRIAGE_PROMPT)
         self.agent = Agent(model, output_type=AnalysisResult, system_prompt=SYSTEM_PROMPT)
         self.agent.tool_plain(self.search_repository)
         self.agent.tool_plain(self.read_repository_file)
@@ -84,12 +99,27 @@ class ExceptionAgent:
         repository_ids: list[int],
         model_id: int | None = None,
         progress: Callable[[str, str], None] | None = None,
+        load_repositories: bool = True,
     ):
         config = await get_model_config(model_id)
         if not config:
             raise ValueError("未配置模型")
         provider = OpenAIProvider(base_url=config["base_url"], api_key=config["api_key"])
         model = OpenAIResponsesModel(config["model_name"], provider=provider)
+        repositories = []
+        if load_repositories:
+            repositories = await cls._fetch_repositories(settings, repository_ids)
+        return cls(
+            settings,
+            repositories,
+            model,
+            progress,
+            repository_ids=repository_ids,
+            repositories_loaded=load_repositories,
+        )
+
+    @staticmethod
+    async def _fetch_repositories(settings: Settings, repository_ids: list[int]) -> list[dict]:
         repositories = []
         if repository_ids:
             for repository_id in repository_ids:
@@ -101,7 +131,41 @@ class ExceptionAgent:
             repositories = await list_repositories()
         if not repositories:
             repositories.append({"name": "default", "local_path": settings.repository_root})
-        return cls(settings, repositories, model, progress)
+        return repositories
+
+    async def _load_repositories(self) -> None:
+        if self.repositories_loaded:
+            return
+        self.progress("prepare", "正在加载仓库列表")
+        repositories = await self._fetch_repositories(self.settings, self.repository_ids)
+        self.repository_configs = {item["name"]: item for item in repositories}
+        self.prepare_locks = {name: asyncio.Lock() for name in self.repository_configs}
+        self.repositories_loaded = True
+
+    @staticmethod
+    def _triage_input(request: AnalyzeRequest, supplements: tuple[str, ...]) -> str:
+        logs = "\n".join(entry.line for entry in request.logs)
+        parts = []
+        if logs:
+            parts.append(f"日志或粘贴内容：\n{logs}")
+        if request.question:
+            parts.append(f"用户输入：\n{request.question}")
+        parts.extend(f"补充输入：\n{message}" for message in supplements if message.strip())
+        return "\n\n".join(parts) or "用户没有提供任何内容。"
+
+    @staticmethod
+    def _irrelevant_result(reason: str) -> AnalysisResult:
+        return AnalysisResult(
+            title="缺少异常信息",
+            reportable=False,
+            summary=reason or "当前输入没有足够的异常信息可供分析。",
+            root_cause="没有提供可定位的异常、错误或日志上下文。",
+            confidence=1.0,
+            evidence=[],
+            code_references=[],
+            suggested_fix="请提供错误消息、异常堆栈、失败请求或相关日志。",
+            next_steps=["补充异常信息后重新发送"],
+        )
 
     async def _get_inspector(self, repository: str) -> RepositoryInspector | None:
         name = repository.strip()
@@ -148,6 +212,15 @@ class ExceptionAgent:
 
     async def analyze(self, request: AnalyzeRequest, supplements: tuple[str, ...] = ()) -> AnalysisResult:
         sections: list[str] = []
+        if not self.message_history:
+            self.progress("triage", "正在判断输入是否需要异常分析")
+            triage = await self.triage_agent.run(self._triage_input(request, supplements))
+            if not triage.output.relevant:
+                self.last_usage = None
+                return self._irrelevant_result(triage.output.reason)
+            await self._load_repositories()
+        elif not self.repositories_loaded:
+            await self._load_repositories()
         if not self.message_history:
             log_text = "\n".join(
                 f"[{entry.timestamp or 'unknown'}] {entry.line} labels={entry.labels}"
