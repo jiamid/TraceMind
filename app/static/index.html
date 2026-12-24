@@ -214,7 +214,7 @@
         <div id="welcome" class="welcome">
           <img class="mark" src="/static/assets/tracemind-mark.svg" alt="" aria-hidden="true" />
           <h1>今天要排查什么异常？</h1>
-          <p class="muted">粘贴错误日志或从 Grafana 导入，TraceMind 会定位相关代码并分析原因。</p>
+          <p class="muted">粘贴错误日志，或描述服务和时间范围，让 Agent 查询 Grafana 日志并定位相关代码。</p>
         </div>
         <div id="scroller" class="scroller"><section id="thread" class="thread" role="log" aria-label="分析对话"></section></div>
         <div class="composer-wrap">
@@ -224,7 +224,7 @@
               <button id="preview-attachment" class="button quiet" type="button">预览</button>
               <button id="remove-attachment" class="button quiet" type="button" aria-label="移除日志">×</button>
             </div>
-            <textarea id="prompt" rows="2" aria-label="对话输入" placeholder="粘贴错误日志或堆栈…"></textarea>
+            <textarea id="prompt" rows="2" aria-label="对话输入" placeholder="例如，帮我排查订单服务最近 30 分钟的报错…"></textarea>
             <div class="composer-actions">
               <div class="tools">
                 <button id="open-loki" class="button quiet" type="button">＋ 导入 Grafana 日志</button>
@@ -412,7 +412,7 @@
       const followUp = Boolean(session?.id);
       const locked = ['loading', 'connecting', 'closing', 'load-failed'].includes(state);
       prompt.disabled = locked;
-      prompt.placeholder = followUp ? '补充上下文或继续追问…' : attachment ? '附带一个问题（可选）…' : '粘贴错误日志或堆栈…';
+      prompt.placeholder = followUp ? '补充上下文或继续追问…' : attachment ? '附带一个问题（可选）…' : '例如，帮我排查订单服务最近 30 分钟的报错…';
       prompt.style.height = 'auto';
       prompt.style.height = `${Math.min(prompt.scrollHeight, 192)}px`;
       $('send').disabled = locked || (!prompt.value.trim() && !attachment);
