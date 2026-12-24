@@ -7,6 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="TRACEMIND_", extra="ignore")
 
+    grafana_url: str = "https://grafana.goshdev.com"
     repository_root: str = ".tracemind/repositories"
     git_timeout_seconds: PositiveInt = 600
     database_url: str = "postgresql+asyncpg://tracemind:tracemind@localhost:5432/tracemind"

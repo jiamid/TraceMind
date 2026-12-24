@@ -994,6 +994,21 @@ wheels = [
 ]
 
 [[package]]
+name = "mcp-grafana"
+version = "2.10.0"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1a/89/d480039c81fd7b2848fb1b730921fdaf0a35a0207e95701efdfc96535af2/mcp_grafana-2.10.0-py3-none-macosx_10_9_x86_64.whl", hash = "sha256:c17dc53cae57039492c2433907bfc42614d7886a13d3493348600c5e2258b8ff", size = 20883779, upload-time = "2026-12-18T14:01:10.634Z" },
+    { url = "https://files.pythonhosted.org/packages/71/da/40a0c8216354d3072c2462cd8eb4049a80e17dbc5c6a59d9ceebc2b97f19/mcp_grafana-2.10.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:79229f4c95dc44e01b82a7baf0d25e1fa3304ad2c9c21d9c59b463ea37f4071b", size = 19345144, upload-time = "2026-12-18T14:01:13.295Z" },
+    { url = "https://files.pythonhosted.org/packages/6c/0a/b2bb48ac3dd8b5bf725ad0a041cfeef4460d4ba663fe2320a16956786913/mcp_grafana-2.10.0-py3-none-manylinux_2_17_aarch64.whl", hash = "sha256:c912b7efe8bc5c01e50ba7a883e6aa6dbb7f254760c00f7945b69ff2638fdcb9", size = 18375732, upload-time = "2026-12-18T14:01:15.645Z" },
+    { url = "https://files.pythonhosted.org/packages/0a/84/ce34fe5cbec2301ef230d46a3a208e5b180fbe2964f7ec42922eb6301af1/mcp_grafana-2.10.0-py3-none-manylinux_2_17_x86_64.whl", hash = "sha256:0fc3e3b0989a4e9a9399e4c901419ac4f25a49c70246b7fab58a44ca1fd4257e", size = 20420911, upload-time = "2026-12-18T14:01:17.898Z" },
+    { url = "https://files.pythonhosted.org/packages/37/e5/0db0a29f2ce317d8bb1fd6cf8f32a1c213ac1c4395ca7de4de139f88ab4f/mcp_grafana-2.10.0-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:2e7fc26fe0bda033925aca29d26a1648500452f9b1366f29e2f3577d932a4777", size = 18375730, upload-time = "2026-12-18T14:01:20.312Z" },
+    { url = "https://files.pythonhosted.org/packages/ec/45/4319a53d3f3dfc6e47e6dcdf4b270d5c63b92bc5f73d575748aba067248b/mcp_grafana-2.10.0-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:cd86971339221c6d70a9947827212aaf21ce05c85be1c0afa0c81f1c766182bb", size = 20420911, upload-time = "2026-12-18T14:01:22.819Z" },
+    { url = "https://files.pythonhosted.org/packages/20/0c/edd38c6f5257dd0a4912cd79ba49234ad227be911dd4c22416f243014bd4/mcp_grafana-2.10.0-py3-none-win_amd64.whl", hash = "sha256:71cc1cc3bda7f50a85b64bfc929651ecc9499a801fe78e387e93e311d92a8340", size = 20845729, upload-time = "2026-12-18T14:01:25.425Z" },
+    { url = "https://files.pythonhosted.org/packages/0a/c0/a52c90925dfc0b49104f42eeaa123c47ea2ad24172e0715119b660c5cfaa/mcp_grafana-2.10.0-py3-none-win_arm64.whl", hash = "sha256:d0a1295766098a4f03d5c0f511a390812bc601d98adc67aa67710c6ad1edf873", size = 18520289, upload-time = "2026-12-18T14:01:27.723Z" },
+]
+
+[[package]]
 name = "mcp-types"
 version = "2.3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1912,6 +1927,8 @@ dependencies = [
     { name = "cryptography" },
     { name = "fastapi", extra = ["standard"] },
     { name = "httpx" },
+    { name = "mcp" },
+    { name = "mcp-grafana" },
     { name = "pydantic-ai" },
     { name = "pydantic-settings" },
     { name = "python-dotenv" },
@@ -1931,6 +1948,8 @@ requires-dist = [
     { name = "cryptography", specifier = ">=50.0.0" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.165.0" },
     { name = "httpx", specifier = ">=0.28.1" },
+    { name = "mcp", specifier = ">=2.3,<3" },
+    { name = "mcp-grafana", specifier = "==2.10.0" },
     { name = "pydantic-ai", specifier = ">=2.77.0" },
     { name = "pydantic-settings", specifier = ">=2.12.0" },
     { name = "python-dotenv", specifier = ">=1.2.1" },

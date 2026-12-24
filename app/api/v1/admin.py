@@ -3,7 +3,11 @@ import logging
 from fastapi import APIRouter, HTTPException
 
 from app.core.config import settings
-from app.db.dao.log_sources import create_log_source, delete_log_source, list_log_sources
+from app.db.dao.grafana import (
+    delete_grafana_credentials,
+    get_grafana_account,
+    save_grafana_credentials,
+)
 from app.db.dao.model_configs import (
     create_model_config,
     delete_model_config,
@@ -22,8 +26,8 @@ from app.db.dao.repositories import (
 )
 from app.db.dao.ssh_keys import create_ssh_key, delete_ssh_key, get_ssh_key, list_ssh_keys
 from app.models.admin import (
-    LogSourceCreate,
-    LogSourceItem,
+    GrafanaAccount,
+    GrafanaCredentials,
     ModelConfigCreate,
     ModelConfigItem,
     ModelConfigUpdate,
@@ -34,6 +38,7 @@ from app.models.admin import (
 )
 from app.models.response import BaseRespModel
 from app.tools.git import GitRepositoryManager
+from app.tools.grafana import query_grafana
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 logger = logging.getLogger(__name__)
@@ -170,23 +175,19 @@ async def make_model_default(model_id: int):
     return BaseRespModel(data=ModelConfigItem(**item, has_api_key=bool(item["api_key"])))
 
 
-@router.get("/log-sources", response_model=BaseRespModel[list[LogSourceItem]])
-async def get_log_sources():
-    sources = await list_log_sources()
-    return BaseRespModel(data=[
-        LogSourceItem(**source, has_api_key=bool(source.get("api_key")), has_tenant_key=bool(source.get("tenant_key")))
-        for source in sources
-    ])
+@router.get("/grafana", response_model=BaseRespModel[GrafanaAccount])
+async def get_grafana():
+    return BaseRespModel(data=await get_grafana_account())
 
 
-@router.post("/log-sources", response_model=BaseRespModel[LogSourceItem])
-async def add_log_source(request: LogSourceCreate):
-    source = await create_log_source(request.model_dump())
-    return BaseRespModel(data=LogSourceItem(**source, has_api_key=bool(request.api_key), has_tenant_key=bool(request.tenant_key)))
+@router.put("/grafana", response_model=BaseRespModel[GrafanaAccount])
+async def update_grafana(request: GrafanaCredentials):
+    await query_grafana(request)
+    await save_grafana_credentials(request)
+    return BaseRespModel(data=GrafanaAccount(base_url=request.base_url, username=request.username))
 
 
-@router.delete("/log-sources/{source_id}")
-async def remove_log_source(source_id: int):
-    if not await delete_log_source(source_id):
-        raise HTTPException(status_code=404, detail="日志来源不存在")
-    return BaseRespModel(data={"deleted": True})
+@router.delete("/grafana", response_model=BaseRespModel[GrafanaAccount])
+async def remove_grafana():
+    await delete_grafana_credentials()
+    return BaseRespModel(data=GrafanaAccount())

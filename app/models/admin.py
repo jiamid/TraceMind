@@ -1,6 +1,8 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import AnyHttpUrl, BaseModel, Field, SecretStr, field_validator
+
+from app.core.config import settings
 
 
 class SSHKeyCreate(BaseModel):
@@ -50,22 +52,27 @@ class ModelConfigCreate(ModelConfigUpdate):
     is_default: bool = False
 
 
-class LogSourceCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
-    endpoint: str = "https://grafana.goshdev.com/api/ds/query"
-    datasource_uid: str = "loki"
-    api_key: str = ""
-    tenant_id: str | None = None
-    tenant_key: str | None = None
+class GrafanaAccount(BaseModel):
+    base_url: str = Field(default_factory=lambda: settings.grafana_url, validate_default=True)
+    username: str | None = None
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_base_url(cls, value: str) -> str:
+        url = AnyHttpUrl(value.strip())
+        if any(part is not None for part in (url.username, url.password, url.query, url.fragment)):
+            raise ValueError("Grafana 地址不能包含凭据、查询参数或片段")
+        return str(url).rstrip("/")
 
 
-class LogSourceItem(BaseModel):
-    id: int
-    name: str
-    endpoint: str
-    datasource_uid: str
-    tenant_id: str | None
-    created_at: datetime
-    updated_at: datetime
-    has_api_key: bool = False
-    has_tenant_key: bool = False
+class GrafanaCredentials(GrafanaAccount):
+    username: str = Field(min_length=1, max_length=255)
+    password: SecretStr = Field(min_length=1)
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, username: str) -> str:
+        username = username.strip()
+        if not username or ":" in username or "\0" in username:
+            raise ValueError("Grafana 账号无效")
+        return username

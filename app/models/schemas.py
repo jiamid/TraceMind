@@ -12,7 +12,6 @@ class LogEntry(BaseModel):
 
 class LokiQuery(BaseModel):
     query: str = '{level="error"}'
-    source_id: int | None = None
     limit: int = Field(default=100, ge=1, le=500)
     since_minutes: int = Field(default=60, ge=1, le=7 * 24 * 60)
 
@@ -20,7 +19,6 @@ class LokiQuery(BaseModel):
 class AnalyzeRequest(BaseModel):
     logs: list[LogEntry] = Field(default_factory=list, max_length=500)
     question: str | None = None
-    source_id: int | None = None
     repository_ids: list[int] = Field(default_factory=list, max_length=20)
     model_id: int | None = None
 

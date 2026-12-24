@@ -214,7 +214,7 @@
         <div id="welcome" class="welcome">
           <img class="mark" src="/static/assets/tracemind-mark.svg" alt="" aria-hidden="true" />
           <h1>今天要排查什么异常？</h1>
-          <p class="muted">粘贴错误日志或从 Loki 导入，TraceMind 会定位相关代码并分析原因。</p>
+          <p class="muted">粘贴错误日志或从 Grafana 导入，TraceMind 会定位相关代码并分析原因。</p>
         </div>
         <div id="scroller" class="scroller"><section id="thread" class="thread" role="log" aria-label="分析对话"></section></div>
         <div class="composer-wrap">
@@ -227,7 +227,7 @@
             <textarea id="prompt" rows="2" aria-label="对话输入" placeholder="粘贴错误日志或堆栈…"></textarea>
             <div class="composer-actions">
               <div class="tools">
-                <button id="open-loki" class="button quiet" type="button">＋ 导入 Loki 日志</button>
+                <button id="open-loki" class="button quiet" type="button">＋ 导入 Grafana 日志</button>
                 <button id="stop-chat" class="button quiet" type="button" hidden>结束会话</button>
               </div>
               <div class="composer-submit-actions">
@@ -251,7 +251,7 @@
           <div class="settings-tabs" role="tablist" aria-label="基础设置分类">
             <button id="model-tab" class="settings-tab" type="button" role="tab" aria-selected="true" aria-controls="model-panel">模型配置</button>
             <button id="ssh-tab" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="ssh-panel" tabindex="-1">SSH Key</button>
-            <button id="source-tab" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="source-panel" tabindex="-1">日志来源</button>
+            <button id="grafana-tab" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="grafana-panel" tabindex="-1">Grafana</button>
             <button id="repo-tab" class="settings-tab" type="button" role="tab" aria-selected="false" aria-controls="repo-panel" tabindex="-1">仓库</button>
           </div>
           <p id="settings-status" role="status"></p>
@@ -263,9 +263,15 @@
             <div class="settings-heading"><h2>已添加的 SSH Key</h2><button class="button primary" type="button" data-open-dialog="ssh-dialog">＋ 添加</button></div>
             <div id="ssh-list" class="admin-list muted"></div>
           </section>
-          <section id="source-panel" class="settings-panel" role="tabpanel" aria-labelledby="source-tab" tabindex="0" hidden>
-            <div class="settings-heading"><h2>已添加的日志来源</h2><button class="button primary" type="button" data-open-dialog="source-dialog">＋ 添加</button></div>
-            <div id="source-list" class="admin-list muted"></div>
+          <section id="grafana-panel" class="settings-panel" role="tabpanel" aria-labelledby="grafana-tab" tabindex="0" hidden>
+            <div class="settings-heading">
+              <h2>Grafana 账号</h2>
+              <div class="admin-actions">
+                <button id="edit-grafana" class="button primary" type="button">＋ 添加账号</button>
+                <button id="remove-grafana" class="button quiet delete-button" type="button" hidden>移除账号</button>
+              </div>
+            </div>
+            <p id="grafana-account" class="admin-list muted">尚未添加账号</p>
           </section>
           <section id="repo-panel" class="settings-panel" role="tabpanel" aria-labelledby="repo-tab" tabindex="0" hidden>
             <div class="settings-heading"><h2>已添加的仓库</h2><button class="button primary" type="button" data-open-dialog="repo-dialog">＋ 添加</button></div>
@@ -297,9 +303,17 @@
     <div class="dialog-heading"><h2 id="ssh-dialog-title">添加 SSH Key</h2><form method="dialog"><button class="button quiet" aria-label="关闭">×</button></form></div>
     <form id="ssh-form"><label class="field">名称<input id="ssh-name" required /></label><label class="field">私钥<textarea id="ssh-private" required></textarea></label><label class="field">私钥密码<input id="ssh-pass" type="password" /></label><div class="dialog-actions"><button class="button primary">添加 SSH Key</button></div></form>
   </dialog>
-  <dialog id="source-dialog" aria-labelledby="source-dialog-title">
-    <div class="dialog-heading"><h2 id="source-dialog-title">添加日志来源</h2><form method="dialog"><button class="button quiet" aria-label="关闭">×</button></form></div>
-    <form id="source-form"><label class="field">名称<input id="source-name" required /></label><label class="field">Grafana / Loki 查询地址<input id="source-endpoint" type="url" required /></label><label class="field">Datasource UID<input id="source-uid" required /></label><label class="field">API Key<input id="source-key" type="password" /></label><div class="dialog-actions"><button class="button primary">添加日志来源</button></div></form>
+  <dialog id="grafana-dialog" aria-labelledby="grafana-title">
+    <div class="dialog-heading"><h2 id="grafana-title">添加 Grafana 账号</h2><form method="dialog"><button class="button quiet" aria-label="关闭">×</button></form></div>
+    <form id="grafana-form">
+      <label class="field">Grafana 地址<input id="grafana-url" type="url" placeholder="https://grafana.example.com" autocomplete="off" required /></label>
+      <label class="field">账号<input id="grafana-username" autocomplete="username" maxlength="255" required /></label>
+      <label class="field">密码<input id="grafana-password" type="password" autocomplete="current-password" required /></label>
+      <div class="dialog-actions">
+        <span id="grafana-status" class="dialog-status" role="status"></span>
+        <button id="grafana-submit" class="button primary" type="submit">验证并保存</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="repo-dialog" aria-labelledby="repo-dialog-title">
     <div class="dialog-heading"><h2 id="repo-dialog-title">添加仓库</h2><form method="dialog"><button class="button quiet" aria-label="关闭">×</button></form></div>
@@ -307,9 +321,8 @@
   </dialog>
 
   <dialog id="loki-dialog" aria-labelledby="loki-title">
-    <div class="dialog-heading"><h2 id="loki-title">导入 Loki 日志</h2><form method="dialog"><button class="button quiet" aria-label="关闭">×</button></form></div>
+    <div class="dialog-heading"><h2 id="loki-title">导入 Grafana 日志</h2><form method="dialog"><button class="button quiet" aria-label="关闭">×</button></form></div>
     <form id="loki-form">
-      <label class="field">日志来源<select id="source"><option value="">默认日志来源</option></select></label>
       <label class="field">LogQL 查询<input id="query" value='{level="error"}' required /></label>
       <div class="columns">
         <label class="field">最近分钟<input id="minutes" type="number" value="60" min="1" max="10080" required /></label>
@@ -343,6 +356,8 @@
     let session = null;
     let attachment = null;
     let logRequest = null;
+    let grafanaAccount;
+    let importAfterSave = false;
     let contextConversation = null;
     let chatHistory = [];
     let visibleHistoryCount = 10;
@@ -870,7 +885,7 @@
         updateComposer();
         try {
           const {id} = await api('/analysis/conversations', 'POST', {
-            logs, question, repository_ids: [], source_id: attachment?.sourceId ?? null,
+            logs, question, repository_ids: [],
             model_id: Number($('model-select').value) || null,
           });
           await loadConversationHistory();
@@ -910,7 +925,14 @@
       resetConversation();
       prompt.focus();
     };
-    $('open-loki').onclick = () => $('loki-dialog').showModal();
+    function openLogImport() {
+      $('loki-status').textContent = '';
+      $('loki-dialog').showModal();
+    }
+    $('open-loki').onclick = () => {
+      if (!grafanaAccount?.username) openGrafanaDialog(true);
+      else openLogImport();
+    };
     $('preview-attachment').onclick = () => {
       $('preview').textContent = attachment.logs.map(log => log.line).join('\n');
       $('preview-dialog').showModal();
@@ -934,14 +956,11 @@
       const request = new AbortController();
       logRequest?.abort();
       logRequest = request;
-      const source = $('source');
-      const sourceId = Number(source.value) || null;
-      const name = source.selectedOptions[0].textContent;
       $('loki-status').textContent = '正在拉取日志…';
       $('fetch-logs').disabled = true;
       try {
         const {logs} = await api('/logs/query', 'POST', {
-          source_id: sourceId, query: $('query').value,
+          query: $('query').value,
           since_minutes: Number($('minutes').value), limit: Number($('limit').value),
         }, request.signal);
         if (request.signal.aborted || !$('loki-dialog').open || session) return;
@@ -949,7 +968,7 @@
           $('loki-status').textContent = '这次查询没有返回日志，可调整查询条件后重试。';
           return;
         }
-        attachment = {logs, sourceId, name};
+        attachment = {logs, name: 'Grafana'};
         $('loki-status').textContent = '';
         $('loki-dialog').close();
         updateComposer();
@@ -964,12 +983,6 @@
         }
       }
     });
-
-    function optionList(select, emptyLabel, items) {
-      const previous = select.value;
-      select.replaceChildren(new Option(emptyLabel, ''), ...items.map(item => new Option(item.name, item.id)));
-      if ([...select.options].some(option => option.value === previous)) select.value = previous;
-    }
 
     function syncModelPicker() {
       const select = $('model-select');
@@ -1155,9 +1168,9 @@
 
     async function loadSettings() {
       const requests = await Promise.allSettled([
-        api('/admin/ssh-keys'), api('/admin/repositories'), api('/admin/log-sources'), api('/admin/models'),
+        api('/admin/ssh-keys'), api('/admin/repositories'), api('/admin/grafana'), api('/admin/models'),
       ]);
-      const [keys, repositories, sources, models] = requests.map(result => result.value);
+      const [keys, repositories, grafana, models] = requests.map(result => result.value);
       if (keys) {
         renderKeyPicker(keys);
         renderAdminList('ssh-list', 'ssh-keys', keys, key => key.name, '暂无 SSH Key', '使用此密钥的仓库将解除绑定。');
@@ -1166,14 +1179,7 @@
         const label = repository => `${repository.name} · ${repository.branch} · ${repository.git_url}`;
         renderAdminList('repo-list', 'repositories', repositories, label, '暂无仓库');
       }
-      if (sources) {
-        optionList($('source'), '默认日志来源', sources);
-        if (attachment?.sourceId != null && !sources.some(source => source.id === attachment.sourceId)) {
-          attachment.sourceId = null;
-        }
-        const label = source => `${source.name} · ${source.endpoint}`;
-        renderAdminList('source-list', 'log-sources', sources, label, '暂无日志来源');
-      }
+      if (grafana) renderGrafanaAccount(grafana);
       if (models) {
         renderModelPicker(models);
         const label = model => `${model.name} · ${model.model_name} · ${model.base_url}${model.is_default ? ' · 默认' : ''}`;
@@ -1274,7 +1280,75 @@
       }
     });
     configureForm('ssh-form', 'ssh-keys', () => ({name: $('ssh-name').value, private_key: $('ssh-private').value, passphrase: $('ssh-pass').value || null}));
-    configureForm('source-form', 'log-sources', () => ({name: $('source-name').value, endpoint: $('source-endpoint').value, datasource_uid: $('source-uid').value, api_key: $('source-key').value || null}));
+    function renderGrafanaAccount(account) {
+      grafanaAccount = account;
+      const {username, base_url} = account;
+      $('grafana-account').textContent = [username || '尚未添加账号', base_url].join(' · ');
+      $('edit-grafana').textContent = username ? '修改地址或账号' : '＋ 添加账号';
+      $('remove-grafana').hidden = !username;
+    }
+
+    async function openGrafanaDialog(forImport = false) {
+      if (!grafanaAccount) {
+        try {
+          renderGrafanaAccount(await api('/admin/grafana'));
+        } catch (error) {
+          if (forImport) hint(error.message, true);
+          else settingsStatus(error.message, true);
+          return;
+        }
+        if (forImport && grafanaAccount.username) return openLogImport();
+      }
+      importAfterSave = forImport;
+      $('grafana-title').textContent = grafanaAccount.username ? '修改 Grafana 地址或账号' : '添加 Grafana 账号';
+      $('grafana-url').value = grafanaAccount.base_url;
+      $('grafana-username').value = grafanaAccount.username || '';
+      $('grafana-password').placeholder = grafanaAccount.username ? '请重新输入密码以验证连接' : '';
+      $('grafana-status').textContent = '';
+      $('grafana-dialog').showModal();
+    }
+
+    $('edit-grafana').onclick = () => openGrafanaDialog();
+    $('grafana-dialog').addEventListener('close', () => $('grafana-form').reset());
+    $('grafana-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      const button = $('grafana-submit');
+      const status = $('grafana-status');
+      button.disabled = true;
+      button.classList.add('is-loading');
+      status.classList.remove('error');
+      status.textContent = '正在验证 Grafana 账号…';
+      try {
+        const result = await api('/admin/grafana', 'PUT', {
+          base_url: $('grafana-url').value.trim(),
+          username: $('grafana-username').value.trim(),
+          password: $('grafana-password').value,
+        });
+        renderGrafanaAccount(result);
+        if (!$('grafana-dialog').open) return;
+        $('grafana-dialog').close();
+        if (importAfterSave && !session) openLogImport();
+        else settingsStatus('Grafana 账号已保存。');
+      } catch (error) {
+        status.textContent = error.message;
+        status.classList.add('error');
+      } finally {
+        button.disabled = false;
+        button.classList.remove('is-loading');
+      }
+    });
+    $('remove-grafana').onclick = async () => {
+      if (!window.confirm('移除 Grafana 账号后，需要重新添加才能导入日志。确定移除？')) return;
+      $('remove-grafana').disabled = true;
+      try {
+        renderGrafanaAccount(await api('/admin/grafana', 'DELETE'));
+        settingsStatus('Grafana 账号已移除。');
+      } catch (error) {
+        settingsStatus(error.message, true);
+      } finally {
+        $('remove-grafana').disabled = false;
+      }
+    };
     $('repo-form').addEventListener('submit', async event => {
       event.preventDefault();
       const form = $('repo-form');

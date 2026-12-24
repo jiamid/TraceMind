@@ -8,6 +8,8 @@ dependencies = [
     "cryptography>=50.0.0",
     "fastapi[standard]>=0.165.0",
     "httpx>=0.28.1",
+    "mcp>=2.3,<3",
+    "mcp-grafana==2.10.0",
     "pydantic-ai>=2.77.0",
     "pydantic-settings>=2.12.0",
     "python-dotenv>=1.2.1",

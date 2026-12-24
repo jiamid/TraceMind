@@ -1,26 +1,16 @@
 from fastapi import APIRouter, HTTPException
 
-from app.core.defaults import DEFAULT_LOKI_BASE_URL, DEFAULT_LOKI_DATASOURCE_UID
-from app.db.dao.log_sources import get_log_source
+from app.db.dao.grafana import get_grafana_credentials
 from app.models.response import BaseRespModel
-from app.models.schemas import LokiQuery
-from app.tools.loki import LokiClient
+from app.models.schemas import LogEntry, LokiQuery
+from app.tools.grafana import query_grafana
 
 router = APIRouter(prefix="/logs", tags=["logs"])
 
 
-@router.post("/query", response_model=BaseRespModel[dict[str, list]])
+@router.post("/query", response_model=BaseRespModel[dict[str, list[LogEntry]]])
 async def query_logs(request: LokiQuery):
-    try:
-        if request.source_id is None:
-            source = {"endpoint": DEFAULT_LOKI_BASE_URL, "datasource_uid": DEFAULT_LOKI_DATASOURCE_UID, "api_key": "", "tenant_id": None, "tenant_key": None}
-        else:
-            source = await get_log_source(request.source_id)
-            if source is None:
-                raise HTTPException(status_code=404, detail="日志来源不存在")
-        client = LokiClient(source["endpoint"], source["datasource_uid"], source.get("api_key"), source.get("tenant_id"), source.get("tenant_key"))
-        return BaseRespModel(data={"logs": await client.query_range(request)})
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Loki request failed: {exc}") from exc
+    credentials = await get_grafana_credentials()
+    if credentials is None:
+        raise HTTPException(status_code=400, detail="请先在基础设置中添加 Grafana 账号。")
+    return BaseRespModel(data={"logs": await query_grafana(credentials, request)})
