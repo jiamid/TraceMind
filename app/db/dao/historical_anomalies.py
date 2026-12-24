@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import text
 
 from app.db.database import database
+from app.db.encoding import pg_jsonb, pg_text
 
 
 async def create_anomaly(
@@ -27,11 +28,11 @@ async def create_anomaly(
             {
                 "id": anomaly_id,
                 "conversation_id": conversation_id,
-                "title": title,
-                "description": description,
-                "logs": json.dumps(logs, ensure_ascii=False),
+                "title": pg_text(title),
+                "description": pg_text(description),
+                "logs": pg_jsonb(json.dumps(logs, ensure_ascii=False)),
                 "repository_ids": json.dumps(repository_ids),
-                "repositories": json.dumps(repositories, ensure_ascii=False),
+                "repositories": pg_jsonb(json.dumps(repositories, ensure_ascii=False)),
             },
         )
     return {"id": str(anomaly_id), "status": "unfixed"}
@@ -67,7 +68,7 @@ async def update_anomaly_check(anomaly_id: UUID, status: str, summary: str) -> b
                     last_checked_at = :checked_at, updated_at = :checked_at
                 WHERE id = :id
             """),
-            {"id": anomaly_id, "status": status, "summary": summary, "checked_at": datetime.now(UTC)},
+            {"id": anomaly_id, "status": status, "summary": pg_text(summary), "checked_at": datetime.now(UTC)},
         )
     return result.rowcount > 0
 

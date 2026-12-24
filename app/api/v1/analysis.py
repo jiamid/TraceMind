@@ -225,13 +225,14 @@ async def analysis_websocket(websocket: WebSocket):
                     raise ValueError
                 request = AnalyzeRequest.model_validate(saved["request"])
                 model_history = ModelMessagesTypeAdapter.validate_python(saved["model_history"])
+                # An anomaly may have committed before an interrupted result write.
+                anomaly_reported = saved["anomaly_reported"]
                 supplements = []
                 for event in saved["events"]:
                     if event["type"] == "user":
                         supplements.append(event["message"])
                     elif event["type"] == "result":
                         processed_count = event["processed_count"]
-                        anomaly_reported = event.get("anomaly_reported", event.get("data", {}).get("reportable", False))
                 unprocessed = supplements[processed_count:]
                 start = start and not model_history
             elif start:

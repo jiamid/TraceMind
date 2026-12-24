@@ -4,6 +4,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import text
 
 from app.db.database import database
+from app.db.encoding import pg_jsonb, pg_text
 from app.models.schemas import AnalyzeRequest
 
 
@@ -12,7 +13,7 @@ async def create_conversation(request: AnalyzeRequest) -> UUID:
     async with database.connection() as connection:
         await connection.execute(
             text("INSERT INTO analysis_conversations (id, request) VALUES (:id, CAST(:request AS jsonb))"),
-            {"id": conversation_id, "request": request.model_dump_json()},
+            {"id": conversation_id, "request": pg_jsonb(request.model_dump_json())},
         )
     return conversation_id
 
@@ -38,7 +39,13 @@ async def list_conversations() -> list[dict]:
 async def get_conversation(conversation_id: UUID) -> dict | None:
     async with database.connection() as connection:
         result = await connection.execute(
-            text("SELECT request, events, model_history FROM analysis_conversations WHERE id = :id"),
+            text("""
+                SELECT request, events, model_history,
+                       EXISTS (
+                           SELECT 1 FROM historical_anomalies WHERE conversation_id = c.id
+                       ) AS anomaly_reported
+                FROM analysis_conversations c WHERE c.id = :id
+            """),
             {"id": conversation_id},
         )
         row = result.mappings().first()
@@ -58,7 +65,7 @@ async def set_conversation_title(conversation_id: UUID, title: str) -> None:
     async with database.connection() as connection:
         await connection.execute(
             text("UPDATE analysis_conversations SET title = COALESCE(title, :title) WHERE id = :id"),
-            {"id": conversation_id, "title": title[:80]},
+            {"id": conversation_id, "title": pg_text(title[:80])},
         )
 
 
@@ -71,5 +78,9 @@ async def append_event(conversation_id: UUID, event: dict, model_history: str | 
                     model_history = COALESCE(CAST(:history AS jsonb), model_history)
                 WHERE id = :id
             """),
-            {"id": conversation_id, "event": json.dumps([event], ensure_ascii=False), "history": model_history},
+            {
+                "id": conversation_id,
+                "event": pg_jsonb(json.dumps([event], ensure_ascii=False)),
+                "history": pg_jsonb(model_history) if model_history is not None else None,
+            },
         )
